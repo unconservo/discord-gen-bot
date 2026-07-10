@@ -1,8 +1,8 @@
 # PHP Backend Setup — Ratholes Feature
 
 The bot's `cogs/ratholes.py` needs 4 new PHP endpoints and 1 MySQL table
-on your existing `t-doc.co.za/discord/` backend. Drop the SQL into your
-database, the 4 files into your `/discord/` folder, and you're done.
+on your existing `t-doc.co.za/discord/` backend. Drop-in files styled to
+match your existing `db.php` + `dino_feed.php` pattern.
 
 ---
 
@@ -32,160 +32,170 @@ The `UNIQUE KEY (server, rathole_name)` lets `/rathole_edit` and
 
 ## 2. PHP endpoints
 
-All four files use the same key-check pattern as your existing endpoints.
-Adjust `$SECRET_KEY` and your DB credentials to match what the rest of
-`/discord/*.php` already uses (or extract to a shared `db.php`).
+All four files use your existing `db.php` and the same
+`$_GET['key']` check as your other endpoints. Just drop them into
+`/discord/` next to `dino_feed.php` etc.
 
 ### `/discord/ratholes.php`
 
 ```php
 <?php
-header('Content-Type: application/json');
+include 'db.php';
 
-$SECRET_KEY = "SUPER_SECRET_KEY";  // must match Railway API_KEY
+if ($_GET['key'] != 'SUPER_SECRET_KEY') {
+    die();
+}
 
-if (($_GET["key"] ?? "") !== $SECRET_KEY) { http_response_code(401); echo "[]"; exit; }
+$server = mysqli_real_escape_string($conn, $_GET['server'] ?? '');
 
-$conn = new mysqli("localhost", "DB_USER", "DB_PASS", "DB_NAME");
-if ($conn->connect_error) { echo "[]"; exit; }
-
-$server = $_GET["server"] ?? "";
-if ($server === "") { echo "[]"; exit; }
-
-$stmt = $conn->prepare(
-    "SELECT id, server, rathole_name, description, image_url, created_by, created_at
-     FROM ratholes WHERE server = ? ORDER BY rathole_name ASC"
-);
-$stmt->bind_param("s", $server);
-$stmt->execute();
-$result = $stmt->get_result();
+$result = $conn->query("
+    SELECT id, server, rathole_name, description, image_url, created_by, created_at
+    FROM ratholes
+    WHERE server = '$server'
+    ORDER BY rathole_name ASC
+");
 
 $out = [];
-while ($row = $result->fetch_assoc()) { $out[] = $row; }
+while ($row = $result->fetch_assoc()) {
+    $out[] = $row;
+}
 
 echo json_encode($out);
+?>
 ```
 
 ### `/discord/add_rathole.php`
 
 ```php
 <?php
-header('Content-Type: application/json');
+include 'db.php';
 
-$SECRET_KEY = "SUPER_SECRET_KEY";
-if (($_GET["key"] ?? "") !== $SECRET_KEY) { http_response_code(401); echo "[]"; exit; }
+if ($_GET['key'] != 'SUPER_SECRET_KEY') {
+    die();
+}
 
-$conn = new mysqli("localhost", "DB_USER", "DB_PASS", "DB_NAME");
-if ($conn->connect_error) { echo "[]"; exit; }
+$server       = mysqli_real_escape_string($conn, $_GET['server']       ?? '');
+$name         = mysqli_real_escape_string($conn, $_GET['rathole_name'] ?? '');
+$description  = mysqli_real_escape_string($conn, $_GET['description']  ?? '');
+$image_url    = mysqli_real_escape_string($conn, $_GET['image_url']    ?? '');
+$created_by   = mysqli_real_escape_string($conn, $_GET['created_by']   ?? '');
 
-$server       = $_GET["server"]       ?? "";
-$name         = $_GET["rathole_name"] ?? "";
-$description  = $_GET["description"]  ?? "";
-$image_url    = $_GET["image_url"]    ?? null;
-$created_by   = $_GET["created_by"]   ?? null;
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or name']);
+    exit;
+}
 
-if ($server === "" || $name === "") { echo '{"error":"missing server or name"}'; exit; }
+// If image_url is empty, keep whatever value already exists on an update.
+$image_expr = $image_url === ''
+    ? "COALESCE(image_url, '')"
+    : "'$image_url'";
 
-// Upsert (same server+name updates existing).
-$stmt = $conn->prepare(
-    "INSERT INTO ratholes (server, rathole_name, description, image_url, created_by)
-     VALUES (?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-        description = VALUES(description),
-        image_url   = COALESCE(VALUES(image_url), image_url),
-        updated_at  = CURRENT_TIMESTAMP"
-);
-$stmt->bind_param("sssss", $server, $name, $description, $image_url, $created_by);
-$stmt->execute();
+$conn->query("
+    INSERT INTO ratholes
+        (server, rathole_name, description, image_url, created_by)
+    VALUES
+        ('$server', '$name', '$description', '$image_url', '$created_by')
+    ON DUPLICATE KEY UPDATE
+        description = '$description',
+        image_url   = $image_expr,
+        updated_at  = CURRENT_TIMESTAMP
+");
 
-echo '{"ok":true}';
+echo json_encode(['ok' => true]);
+?>
 ```
 
 ### `/discord/update_rathole.php`
 
 ```php
 <?php
-header('Content-Type: application/json');
+include 'db.php';
 
-$SECRET_KEY = "SUPER_SECRET_KEY";
-if (($_GET["key"] ?? "") !== $SECRET_KEY) { http_response_code(401); echo "[]"; exit; }
-
-$conn = new mysqli("localhost", "DB_USER", "DB_PASS", "DB_NAME");
-if ($conn->connect_error) { echo "[]"; exit; }
-
-$server = $_GET["server"]       ?? "";
-$name   = $_GET["rathole_name"] ?? "";
-if ($server === "" || $name === "") { echo '{"error":"missing server or name"}'; exit; }
-
-// Only update fields that were supplied.
-$updates = [];
-$params  = [];
-$types   = "";
-
-if (array_key_exists("description", $_GET)) {
-    $updates[] = "description = ?";
-    $params[]  = $_GET["description"];
-    $types    .= "s";
-}
-if (array_key_exists("image_url", $_GET)) {
-    $updates[] = "image_url = ?";
-    $params[]  = $_GET["image_url"];
-    $types    .= "s";
+if ($_GET['key'] != 'SUPER_SECRET_KEY') {
+    die();
 }
 
-if (empty($updates)) { echo '{"ok":true,"noop":true}'; exit; }
+$server = mysqli_real_escape_string($conn, $_GET['server']       ?? '');
+$name   = mysqli_real_escape_string($conn, $_GET['rathole_name'] ?? '');
 
-$params[] = $server;
-$params[] = $name;
-$types   .= "ss";
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or name']);
+    exit;
+}
 
-$sql = "UPDATE ratholes SET " . implode(", ", $updates) .
-       " WHERE server = ? AND rathole_name = ?";
+$sets = [];
 
-$stmt = $conn->prepare($sql);
-$stmt->bind_param($types, ...$params);
-$stmt->execute();
+if (array_key_exists('description', $_GET)) {
+    $description = mysqli_real_escape_string($conn, $_GET['description']);
+    $sets[] = "description = '$description'";
+}
+if (array_key_exists('image_url', $_GET)) {
+    $image_url = mysqli_real_escape_string($conn, $_GET['image_url']);
+    $sets[] = "image_url = '$image_url'";
+}
 
-echo '{"ok":true}';
+if (empty($sets)) {
+    echo json_encode(['ok' => true, 'noop' => true]);
+    exit;
+}
+
+$sql = "UPDATE ratholes SET " . implode(', ', $sets) .
+       " WHERE server = '$server' AND rathole_name = '$name'";
+
+$conn->query($sql);
+
+echo json_encode(['ok' => true]);
+?>
 ```
 
 ### `/discord/delete_rathole.php`
 
 ```php
 <?php
-header('Content-Type: application/json');
+include 'db.php';
 
-$SECRET_KEY = "SUPER_SECRET_KEY";
-if (($_GET["key"] ?? "") !== $SECRET_KEY) { http_response_code(401); echo "[]"; exit; }
+if ($_GET['key'] != 'SUPER_SECRET_KEY') {
+    die();
+}
 
-$conn = new mysqli("localhost", "DB_USER", "DB_PASS", "DB_NAME");
-if ($conn->connect_error) { echo "[]"; exit; }
+$server = mysqli_real_escape_string($conn, $_GET['server']       ?? '');
+$name   = mysqli_real_escape_string($conn, $_GET['rathole_name'] ?? '');
 
-$server = $_GET["server"]       ?? "";
-$name   = $_GET["rathole_name"] ?? "";
-if ($server === "" || $name === "") { echo '{"error":"missing server or name"}'; exit; }
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or name']);
+    exit;
+}
 
-$stmt = $conn->prepare(
-    "DELETE FROM ratholes WHERE server = ? AND rathole_name = ?"
-);
-$stmt->bind_param("ss", $server, $name);
-$stmt->execute();
+$conn->query("
+    DELETE FROM ratholes
+    WHERE server = '$server' AND rathole_name = '$name'
+");
 
-echo '{"ok":true}';
+echo json_encode(['ok' => true]);
+?>
 ```
 
 ---
 
 ## 3. Test manually
 
-After uploading, hit each endpoint from a browser (replace `SUPER_SECRET_KEY`):
+After uploading, hit each endpoint from a browser (replace with your real key if different):
 
+```
+https://www.t-doc.co.za/discord/add_rathole.php?key=SUPER_SECRET_KEY&server=2491&rathole_name=Test&description=browser+test
+```
+
+Should return:
+```json
+{"ok":true}
+```
+
+Then confirm the row exists:
 ```
 https://www.t-doc.co.za/discord/ratholes.php?key=SUPER_SECRET_KEY&server=2491
 ```
 
-Should return `[]` at first. After adding a rathole through the bot, it
-should return that record.
+Should return an array with the "Test" row.
 
 ---
 
