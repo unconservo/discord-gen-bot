@@ -1,0 +1,11 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8765}:8765"
+    environment:
+      RELAY_API_KEY: "${RELAY_API_KEY:?RELAY_API_KEY must be set in .env}"
+      RATE_LIMIT_PER_MIN: "${RATE_LIMIT_PER_MIN:-120}"
+      A2S_TIMEOUT_S: "${A2S_TIMEOUT_S:-3.0}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"

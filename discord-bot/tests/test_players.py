@@ -11,7 +11,9 @@ from cogs.players import (
     _diff_rosters,
     _format_duration,
     build_players_embed,
+    fetch_a2s_via_relay,
     fetch_bm_server,
+    fetch_server_players,
 )
 
 
@@ -137,10 +139,11 @@ def test_players_embed_empty_roster_online():
 
 def test_players_embed_hints_missing_token_when_count_but_no_list(monkeypatch):
     """Regression: when BM returns count>0 but no player list, tell the user
-    the BATTLEMETRICS_TOKEN env var is missing."""
+    to set RELAY_URL (preferred) or BATTLEMETRICS_TOKEN env var."""
     from cogs import players as players_mod
 
     monkeypatch.setattr(players_mod, "BATTLEMETRICS_TOKEN", None)
+    monkeypatch.setattr(players_mod, "RELAY_URL", None)
     data = {
         "name": "x",
         "status": "online",
@@ -151,8 +154,7 @@ def test_players_embed_hints_missing_token_when_count_but_no_list(monkeypatch):
     }
     embed = build_players_embed("2491", data)
     combined = " ".join(f.value for f in embed.fields)
-    assert "BATTLEMETRICS_TOKEN" in combined
-    assert "battlemetrics.com/developers/token" in combined
+    assert "RELAY_URL" in combined or "BATTLEMETRICS_TOKEN" in combined
 
 
 def test_players_embed_offline_message():
@@ -212,7 +214,7 @@ async def test_players_button_renders_embed():
     interaction.followup.send = AsyncMock()
 
     with patch(
-        "cogs.players.fetch_bm_server",
+        "cogs.players.fetch_server_players",
         new=AsyncMock(
             return_value={
                 "name": "EU-PVP-Aberration2491",
@@ -225,6 +227,7 @@ async def test_players_button_renders_embed():
                     "B": {"id": "2", "session_start": "", "bm_url": "https://www.battlemetrics.com/players/2"},
                     "C": {"id": "3", "session_start": "", "bm_url": "https://www.battlemetrics.com/players/3"},
                 },
+                "source": "battlemetrics",
             }
         ),
     ):
@@ -236,3 +239,136 @@ async def test_players_button_renders_embed():
     assert "3/70" in embed.description
     combined = " ".join(f.value for f in embed.fields)
     assert "battlemetrics.com/players/1" in combined
+
+
+# ---------------------------------------------------------------------------
+# fetch_a2s_via_relay
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_relay_returns_none_when_not_configured(monkeypatch):
+    from cogs import players as players_mod
+
+    monkeypatch.setattr(players_mod, "RELAY_URL", None)
+    monkeypatch.setattr(players_mod, "RELAY_API_KEY", None)
+    assert await fetch_a2s_via_relay("2491") is None
+
+
+@pytest.mark.asyncio
+async def test_relay_returns_none_when_no_endpoint(monkeypatch):
+    from cogs import players as players_mod
+
+    monkeypatch.setattr(players_mod, "RELAY_URL", "http://relay:8765")
+    monkeypatch.setattr(players_mod, "RELAY_API_KEY", "k")
+    monkeypatch.setattr(players_mod, "ARK_SERVER_ENDPOINTS", {})
+    assert await fetch_a2s_via_relay("9999") is None
+
+
+class _FakeRelayResp:
+    def __init__(self, payload, status=200):
+        self._payload = payload
+        self.status = status
+    async def json(self, content_type=None):
+        return self._payload
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *a):
+        return False
+
+
+class _FakeRelaySession:
+    def __init__(self, payload, status=200):
+        self._payload = payload
+        self._status = status
+        self.last_url = None
+        self.last_headers = None
+        self.last_params = None
+    def get(self, url, params=None, headers=None):
+        self.last_url = url
+        self.last_params = params
+        self.last_headers = headers
+        return _FakeRelayResp(self._payload, self._status)
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *a):
+        return False
+
+
+@pytest.mark.asyncio
+async def test_relay_normalises_payload(monkeypatch):
+    from cogs import players as players_mod
+
+    monkeypatch.setattr(players_mod, "RELAY_URL", "http://relay:8765")
+    monkeypatch.setattr(players_mod, "RELAY_API_KEY", "secret")
+
+    relay_payload = {
+        "status": "ok",
+        "server_name": "EU-PVP-Aberration2491",
+        "player_count": 2,
+        "max_players": 70,
+        "map": "Aberration_WP",
+        "players": [
+            {"name": "Alpha", "duration_seconds": 3600, "score": 0},
+            {"name": "Bravo", "duration_seconds": 900, "score": 0},
+        ],
+    }
+    fake_session = _FakeRelaySession(relay_payload)
+
+    with patch("aiohttp.ClientSession", return_value=fake_session):
+        result = await fetch_a2s_via_relay("2491")
+
+    assert result is not None
+    assert result["source"] == "a2s"
+    assert result["count"] == 2
+    assert result["max"] == 70
+    assert result["players"] == ["Alpha", "Bravo"]
+    assert "Alpha" in result["player_details"]
+    # X-API-Key header must be sent
+    assert fake_session.last_headers == {"X-API-Key": "secret"}
+    # IP + port param must come from ARK_SERVER_ENDPOINTS["2491"]
+    assert fake_session.last_params["ip"] == "5.62.112.81"
+    assert str(fake_session.last_params["port"]) == "7785"
+
+
+@pytest.mark.asyncio
+async def test_relay_returns_none_on_error_status(monkeypatch):
+    from cogs import players as players_mod
+
+    monkeypatch.setattr(players_mod, "RELAY_URL", "http://relay:8765")
+    monkeypatch.setattr(players_mod, "RELAY_API_KEY", "secret")
+
+    fake_session = _FakeRelaySession({"status": "error"}, status=502)
+    with patch("aiohttp.ClientSession", return_value=fake_session):
+        assert await fetch_a2s_via_relay("2491") is None
+
+
+# ---------------------------------------------------------------------------
+# fetch_server_players — dispatcher (relay first, BM fallback)
+# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+async def test_fetch_server_players_prefers_relay(monkeypatch):
+    relay_data = {"name": "n", "status": "online", "count": 1, "max": 70,
+                  "players": ["Alpha"], "player_details": {}, "source": "a2s"}
+    with patch(
+        "cogs.players.fetch_a2s_via_relay",
+        new=AsyncMock(return_value=relay_data),
+    ), patch(
+        "cogs.players.fetch_bm_server",
+        new=AsyncMock(side_effect=AssertionError("should not fall back")),
+    ):
+        result = await fetch_server_players("2491")
+    assert result["source"] == "a2s"
+
+
+@pytest.mark.asyncio
+async def test_fetch_server_players_falls_back_to_bm(monkeypatch):
+    bm_data = {"name": "n", "status": "online", "count": 1, "max": 70,
+               "players": [], "player_details": {}}
+    with patch(
+        "cogs.players.fetch_a2s_via_relay",
+        new=AsyncMock(return_value=None),
+    ), patch(
+        "cogs.players.fetch_bm_server",
+        new=AsyncMock(return_value=bm_data),
+    ):
+        result = await fetch_server_players("2491")
+    assert result["source"] == "battlemetrics"

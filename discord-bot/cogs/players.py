@@ -21,12 +21,15 @@ import discord
 from discord.ext import commands, tasks
 
 from config import (
+    ARK_SERVER_ENDPOINTS,
     BATTLEMETRICS_BASE,
     BATTLEMETRICS_IDS,
     BATTLEMETRICS_POLL_INTERVAL_MIN,
     BATTLEMETRICS_TOKEN,
     LOG_CHANNEL_ID,
     PLAYER_TRACKER_CHANNEL_ID,
+    RELAY_API_KEY,
+    RELAY_URL,
     SERVERS,
 )
 
@@ -36,6 +39,93 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # BattleMetrics HTTP helper (no API key, no retries — cheap public endpoint)
 # ---------------------------------------------------------------------------
+async def fetch_a2s_via_relay(server: str) -> Optional[Dict[str, Any]]:
+    """Fetch live player list from the A2S relay for a given server tag.
+
+    Returns None if the relay isn't configured or the request fails —
+    caller should then fall back to `fetch_bm_server` (count-only).
+    """
+    if not RELAY_URL or not RELAY_API_KEY:
+        return None
+    endpoint = ARK_SERVER_ENDPOINTS.get(server)
+    if not endpoint:
+        return None
+    ip, port = endpoint
+
+    url = f"{RELAY_URL.rstrip('/')}/query"
+    params = {"ip": ip, "port": str(port)}
+    headers = {"X-API-Key": RELAY_API_KEY}
+    try:
+        timeout = aiohttp.ClientTimeout(total=8)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(url, params=params, headers=headers) as resp:
+                if resp.status >= 400:
+                    log.warning(
+                        "Relay query for %s returned HTTP %s", server, resp.status
+                    )
+                    return None
+                payload = await resp.json(content_type=None)
+    except Exception as e:  # noqa: BLE001
+        log.warning("Relay fetch failed for %s: %s", server, e)
+        return None
+
+    if payload.get("status") != "ok":
+        log.info("Relay reported non-ok status for %s: %r", server, payload.get("error"))
+        return None
+
+    # Normalise into the same shape fetch_bm_server produces so downstream
+    # embed/tracker code doesn't need to care about the source.
+    roster: List[Dict[str, Any]] = payload.get("players") or []
+    names_sorted = sorted((p.get("name", "?") for p in roster), key=str.lower)
+    now = dt.datetime.now(dt.timezone.utc)
+    player_details: Dict[str, Dict[str, str]] = {}
+    for p in roster:
+        name = p.get("name", "?")
+        duration = int(p.get("duration_seconds") or 0)
+        session_start = (now - dt.timedelta(seconds=duration)).isoformat().replace(
+            "+00:00", "Z"
+        )
+        player_details[name] = {
+            "id": "",  # relay doesn't provide BM ID
+            "session_start": session_start,
+            "bm_url": "",
+        }
+
+    return {
+        "name": payload.get("server_name", "?"),
+        "status": "online",
+        "count": int(payload.get("player_count") or len(names_sorted)),
+        "max": int(payload.get("max_players") or 0),
+        "players": names_sorted,
+        "player_details": player_details,
+        "source": "a2s",
+    }
+
+
+async def fetch_server_players(server: str) -> Dict[str, Any]:
+    """Preferred fetcher — try the relay first, fall back to BattleMetrics.
+
+    The BM fallback still returns count/status but usually not names.
+    """
+    relay_data = await fetch_a2s_via_relay(server)
+    if relay_data is not None:
+        return relay_data
+    bm_id = BATTLEMETRICS_IDS.get(server, "")
+    bm = await fetch_bm_server(bm_id) if bm_id else None
+    if bm is None:
+        return {
+            "name": "?",
+            "status": "error",
+            "count": 0,
+            "max": 0,
+            "players": [],
+            "player_details": {},
+            "source": "none",
+        }
+    bm["source"] = "battlemetrics"
+    return bm
+
+
 async def fetch_bm_server(bm_id: str) -> Dict[str, Any]:
     """Return a normalised dict for a single BattleMetrics server.
 
@@ -151,11 +241,13 @@ def build_players_embed(server: str, data: Dict[str, Any]) -> discord.Embed:
 
     def _line(name: str) -> str:
         d = details.get(name) or {}
-        url = d.get("bm_url")
+        url = d.get("bm_url") or ""
         started = d.get("session_start", "")
         since = _format_duration(started)
         if url:
             return f"• [{name}]({url}) — {since}"
+        if started:
+            return f"• {name} — {since}"
         return f"• {name}"
 
     if players:
@@ -169,16 +261,23 @@ def build_players_embed(server: str, data: Dict[str, Any]) -> discord.Embed:
                 inline=False,
             )
     else:
-        # Count > 0 but no player list -> BM token likely missing.
+        # Count > 0 but no player list — either relay is down, or BM token
+        # missing, or the server is genuinely empty.
         count = int(data.get("count") or 0)
-        if count > 0 and not BATTLEMETRICS_TOKEN:
+        source = data.get("source", "")
+        if count > 0 and RELAY_URL:
+            msg = (
+                f"*{count} online — relay unreachable, showing count only.*\n"
+                "Check the OAO A2S relay is running and reachable."
+            )
+        elif count > 0 and not BATTLEMETRICS_TOKEN:
             msg = (
                 f"*{count} online — but the player list is hidden.*\n"
-                "Set the `BATTLEMETRICS_TOKEN` env var on Railway to see names.\n"
-                "Get a free token at https://www.battlemetrics.com/developers/token"
+                "Set `RELAY_URL` + `RELAY_API_KEY` on Railway (recommended), "
+                "or `BATTLEMETRICS_TOKEN`, to see names."
             )
         elif count > 0:
-            msg = f"*{count} online but BattleMetrics is not exposing their names right now.*"
+            msg = f"*{count} online but names are unavailable ({source or 'unknown source'}).*"
         elif status == "online":
             msg = "*No players online.*"
         else:
@@ -203,14 +302,7 @@ class PlayersButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
-        bm_id = BATTLEMETRICS_IDS.get(self.server)
-        if not bm_id:
-            await interaction.followup.send(
-                f"No BattleMetrics ID configured for server {self.server}.",
-                ephemeral=True,
-            )
-            return
-        data = await fetch_bm_server(bm_id)
+        data = await fetch_server_players(self.server)
         embed = build_players_embed(self.server, data)
         # Import lazily to avoid a circular import with dashboard.
         from cogs.dashboard import ServerMenuView
@@ -275,11 +367,8 @@ class PlayerTrackerCog(commands.Cog):
         channel = self.bot.get_channel(channel_id) if channel_id else None
 
         for server in SERVERS:
-            bm_id = BATTLEMETRICS_IDS.get(server)
-            if not bm_id:
-                continue
             try:
-                data = await fetch_bm_server(bm_id)
+                data = await fetch_server_players(server)
             except Exception as e:  # noqa: BLE001
                 log.warning("poll_loop fetch failed for %s: %s", server, e)
                 continue

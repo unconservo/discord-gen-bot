@@ -93,6 +93,28 @@ PLAYER_TRACKER_CHANNEL_ID: int = int(os.getenv("PLAYER_TRACKER_CHANNEL_ID", "0")
 BATTLEMETRICS_TOKEN: Optional[str] = os.getenv("BATTLEMETRICS_TOKEN")
 
 # =========================================================================
+# A2S RELAY (Steam A2S UDP → HTTP bridge)
+#
+# BattleMetrics won't expose player names, so we route through an OAO
+# A2S relay running on a home box / VPS (see /oao-a2s-relay). The relay
+# talks A2S UDP to each ARK server and returns JSON.
+#
+# Per-server (ip, portQuery) taken from BattleMetrics — override an entry
+# below if the game admin changes the port.
+# =========================================================================
+RELAY_URL: Optional[str] = os.getenv("RELAY_URL")  # e.g. https://your-tunnel.trycloudflare.com
+RELAY_API_KEY: Optional[str] = os.getenv("RELAY_API_KEY")
+
+ARK_SERVER_ENDPOINTS: Dict[str, tuple] = {
+    "2491": ("5.62.112.81", 7785),
+    "2175": ("5.62.122.45", 7777),
+    "2513": ("172.240.122.92", 7777),
+    "2779": ("5.62.114.11", 7777),
+    "2609": ("173.234.106.159", 7779),
+    "2875": ("5.62.115.3", 7781),
+}
+
+# =========================================================================
 # DISCORD IDs (fill these in with your real IDs)
 # =========================================================================
 GEN_CHANNEL_ID: int = 0  # ark-generator channel
