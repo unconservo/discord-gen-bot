@@ -36,6 +36,7 @@ INITIAL_COGS: List[str] = [
     "cogs.spam_zones",
     "cogs.dashboard",
     "cogs.alerts",
+    "cogs.stats",
 ]
 
 

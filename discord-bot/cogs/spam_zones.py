@@ -257,7 +257,11 @@ class SpamMenuButton(discord.ui.Button):
     """Server-menu entry point into the spam zones screen."""
 
     def __init__(self, server: str) -> None:
-        super().__init__(label="Spam", style=discord.ButtonStyle.secondary)
+        super().__init__(
+            label="Spam",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"oao:menu:spam:{server}",
+        )
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:

@@ -9,9 +9,15 @@ with an asyncio.Lock and gives cogs a single object to share.
 from __future__ import annotations
 
 import asyncio
-from typing import Dict, Optional
+import json
+import logging
+from typing import Dict, List, Optional, Tuple
 
 import discord
+
+from config import STATE_FILE_PATH
+
+log = logging.getLogger(__name__)
 
 
 class StateManager:
@@ -70,10 +76,50 @@ class StateManager:
     ) -> None:
         async with self._lock:
             self.dashboard_messages[channel_id] = message
+        # Persist outside the lock — file I/O is sync but the writes are tiny.
+        self._persist_dashboards()
 
     async def all_dashboards(self) -> Dict[int, discord.Message]:
         async with self._lock:
             return dict(self.dashboard_messages)
+
+    # -----------------------------------------------------------------
+    # Persistence (backlog #1) — survives restarts.
+    # -----------------------------------------------------------------
+    def _persist_dashboards(self) -> None:
+        try:
+            payload = {
+                "dashboards": [
+                    {"channel_id": ch_id, "message_id": msg.id}
+                    for ch_id, msg in self.dashboard_messages.items()
+                ]
+            }
+            STATE_FILE_PATH.write_text(json.dumps(payload), encoding="utf-8")
+        except OSError as e:
+            log.warning("Could not write state file %s: %s", STATE_FILE_PATH, e)
+
+    @staticmethod
+    def load_persisted() -> List[Tuple[int, int]]:
+        """Return stored (channel_id, message_id) pairs. Empty on any failure."""
+        try:
+            raw = STATE_FILE_PATH.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return []
+        except OSError as e:
+            log.warning("Could not read state file %s: %s", STATE_FILE_PATH, e)
+            return []
+
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as e:
+            log.warning("State file is not valid JSON: %s", e)
+            return []
+
+        return [
+            (int(entry["channel_id"]), int(entry["message_id"]))
+            for entry in data.get("dashboards", [])
+            if "channel_id" in entry and "message_id" in entry
+        ]
 
 
 # Module-level singleton.

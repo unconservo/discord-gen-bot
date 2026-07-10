@@ -23,6 +23,7 @@ from discord.ext import commands, tasks
 from api_client import api_client
 from config import (
     ALERT_CHANNEL_ID,
+    ALERT_CHANNELS,
     ALERT_CHECK_INTERVAL_MIN,
     API_GET,
     CRITICAL_HOURS,
@@ -74,6 +75,24 @@ def _severity_message(
     return f"{icon} {mention}[{server}] {name} {label} ({format_time(days)})".strip()
 
 
+def resolve_alert_channel_id(server: str, alert_state: AlertState) -> int:
+    """Look up the alert channel id for a given server + severity.
+
+    Order: server->severity, server->default, _default->severity,
+    _default->default, then the global `ALERT_CHANNEL_ID`.
+    """
+    severity_key = alert_state.value
+    for scope in (server, "_default"):
+        bucket = ALERT_CHANNELS.get(scope)
+        if not bucket:
+            continue
+        if severity_key in bucket and bucket[severity_key]:
+            return bucket[severity_key]
+        if "default" in bucket and bucket["default"]:
+            return bucket["default"]
+    return ALERT_CHANNEL_ID
+
+
 class AlertsCog(commands.Cog):
     """Runs the periodic alert check loop."""
 
@@ -101,21 +120,18 @@ class AlertsCog(commands.Cog):
             log.warning("check_alerts: unexpected API_GET payload type")
             return
 
-        channel = self.bot.get_channel(ALERT_CHANNEL_ID)
-        if not isinstance(channel, discord.TextChannel):
-            log.debug(
-                "check_alerts: ALERT_CHANNEL_ID (%s) not a text channel; skipping.",
-                ALERT_CHANNEL_ID,
-            )
-            return
-
         async with state.lock():
             for g in data:
-                await self._process_row(channel, g)
+                await self._process_row(g)
 
-    async def _process_row(
-        self, channel: discord.TextChannel, g: dict
-    ) -> None:
+    def _get_channel(self, server: str, alert_state: AlertState) -> Optional[discord.TextChannel]:
+        channel_id = resolve_alert_channel_id(server, alert_state)
+        if not channel_id:
+            return None
+        ch = self.bot.get_channel(channel_id)
+        return ch if isinstance(ch, discord.TextChannel) else None
+
+    async def _process_row(self, g: dict) -> None:
         name = g.get("name")
         if not name:
             return
@@ -138,25 +154,39 @@ class AlertsCog(commands.Cog):
         # Escalation / de-escalation between alert states (still not healthy).
         # -----------------------------------------------------------------
         if new_state != AlertState.HEALTHY:
+            channel = self._get_channel(server, new_state)
+            if channel is None:
+                log.debug(
+                    "check_alerts: no channel resolvable for server=%s severity=%s",
+                    server,
+                    new_state.value,
+                )
+                return
+
             role_id = SERVER_ROLES.get(server, DEFAULT_ROLE)
             role_mention = f"<@&{role_id}>" if role_id else ""
             text = _severity_message(
                 new_state, server, name, remaining_days, role_mention
             )
 
-            # If an alert message already exists, edit it in place — bug fix #5:
+            # If an alert message already exists AND it lives in the same channel
+            # as the new severity, edit it in place. Otherwise send a fresh one
+            # in the new channel and let the old message stand — bug fix #5:
             # do NOT send a "resolved" message for non-healthy transitions.
-            if prev and isinstance(prev.get("message"), discord.Message):
+            prev_msg = prev.get("message") if prev else None
+            if (
+                isinstance(prev_msg, discord.Message)
+                and prev_msg.channel.id == channel.id
+            ):
                 try:
-                    await prev["message"].edit(content=text)
+                    await prev_msg.edit(content=text)
                     state.last_alerts[name] = {
                         "state": new_state.value,
-                        "message": prev["message"],
+                        "message": prev_msg,
                     }
                     return
                 except discord.DiscordException as e:
                     log.warning("Failed to edit alert for %s: %s", name, e)
-                    # fall through to send a fresh one
 
             try:
                 msg = await channel.send(text)
@@ -170,9 +200,10 @@ class AlertsCog(commands.Cog):
         # -----------------------------------------------------------------
         if prev:
             user = state.last_refuel_user.get(name, "Unknown")
-            if isinstance(prev.get("message"), discord.Message):
+            prev_msg = prev.get("message")
+            if isinstance(prev_msg, discord.Message):
                 try:
-                    await prev["message"].edit(
+                    await prev_msg.edit(
                         content=(
                             f"[ok] [{server}] {name} resolved by **{user}** "
                             f"({format_time(remaining_days)})"

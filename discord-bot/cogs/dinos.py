@@ -203,7 +203,9 @@ class DinoFeedMenuButton(discord.ui.Button):
 
     def __init__(self, server: str) -> None:
         super().__init__(
-            label="Defense Dino Feed TPs", style=discord.ButtonStyle.primary
+            label="Defense Dino Feed TPs",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"oao:menu:dinos:{server}",
         )
         self.server = server
 

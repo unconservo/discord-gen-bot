@@ -23,7 +23,11 @@ log = logging.getLogger(__name__)
 # =========================================================================
 class HomeButton(discord.ui.Button):
     def __init__(self) -> None:
-        super().__init__(label="Home", style=discord.ButtonStyle.secondary)
+        super().__init__(
+            label="Home",
+            style=discord.ButtonStyle.secondary,
+            custom_id="oao:nav:home",
+        )
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.edit_message(
@@ -35,7 +39,11 @@ class HomeButton(discord.ui.Button):
 
 class BackButton(discord.ui.Button):
     def __init__(self, server: str) -> None:
-        super().__init__(label="Server Home", style=discord.ButtonStyle.secondary)
+        super().__init__(
+            label="Server Home",
+            style=discord.ButtonStyle.secondary,
+            custom_id=f"oao:nav:back:{server}",
+        )
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -51,7 +59,11 @@ class BackButton(discord.ui.Button):
 # =========================================================================
 class ServerButton(discord.ui.Button):
     def __init__(self, server: str) -> None:
-        super().__init__(label=server, style=discord.ButtonStyle.primary)
+        super().__init__(
+            label=server,
+            style=discord.ButtonStyle.primary,
+            custom_id=f"oao:server:{server}",
+        )
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -118,6 +130,39 @@ class DashboardCog(commands.Cog):
     def cog_unload(self) -> None:
         self.auto_refresh.cancel()
 
+    async def cog_load(self) -> None:
+        """Register persistent views (backlog #1)."""
+        self.bot.add_view(ServerSelectionView())
+        for server in SERVERS:
+            self.bot.add_view(ServerMenuView(server))
+        log.info("Registered persistent views for %d server(s).", len(SERVERS))
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        """Rehydrate saved dashboard message references (backlog #1)."""
+        await self._rehydrate_dashboards()
+
+    async def _rehydrate_dashboards(self) -> None:
+        entries = state.load_persisted()
+        if not entries:
+            return
+        loaded = 0
+        for channel_id, message_id in entries:
+            channel = self.bot.get_channel(channel_id)
+            if not isinstance(channel, discord.TextChannel):
+                continue
+            try:
+                msg = await channel.fetch_message(message_id)
+                # Bypass persistence write here — we're reading, not adding new.
+                async with state.lock():
+                    state.dashboard_messages[channel_id] = msg
+                loaded += 1
+            except (discord.NotFound, discord.Forbidden):
+                continue
+            except discord.DiscordException as e:
+                log.warning("Failed to rehydrate dashboard %s/%s: %s", channel_id, message_id, e)
+        log.info("Rehydrated %d dashboard message(s).", loaded)
+
     @app_commands.command(
         name="oao_dashboard", description="Open the OAO Control Center."
     )
@@ -126,8 +171,6 @@ class DashboardCog(commands.Cog):
         msg = await interaction.followup.send(
             "OAO Control Center\n\nSelect Server", view=ServerSelectionView()
         )
-        # Register the top-level message so background refresh can update embeds
-        # if the user later navigates it into a generator dashboard.
         try:
             if isinstance(msg, discord.Message):
                 await state.register_dashboard(msg.channel.id, msg)

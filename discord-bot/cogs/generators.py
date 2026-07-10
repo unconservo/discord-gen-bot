@@ -867,7 +867,11 @@ class GeneratorsMenuButton(discord.ui.Button):
     """Server-menu entry point into the generator dashboard."""
 
     def __init__(self, server: str) -> None:
-        super().__init__(label="Generators", style=discord.ButtonStyle.success)
+        super().__init__(
+            label="Generators",
+            style=discord.ButtonStyle.success,
+            custom_id=f"oao:menu:gens:{server}",
+        )
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:

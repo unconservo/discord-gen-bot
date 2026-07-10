@@ -8,6 +8,7 @@ modules never need to know a URL literal or magic number.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
@@ -70,6 +71,29 @@ SERVER_ROLES: Dict[str, int] = {
     # "2491": 1516139334070440050,
 }
 
+# ---------------------------------------------------------------------------
+# Per-server / per-severity alert channels (backlog #2)
+#
+# Look-up order for `AlertsCog`:
+#   1. ALERT_CHANNELS[server][severity]   (e.g. "critical" / "very_low" / "low")
+#   2. ALERT_CHANNELS[server]["default"]
+#   3. ALERT_CHANNELS["_default"][severity]
+#   4. ALERT_CHANNELS["_default"]["default"]
+#   5. ALERT_CHANNEL_ID (global fallback above)
+#
+# Leave empty to use ALERT_CHANNEL_ID for everything.
+# ---------------------------------------------------------------------------
+ALERT_CHANNELS: Dict[str, Dict[str, int]] = {
+    # "2491": {"critical": 111, "very_low": 222, "low": 222, "default": 333},
+    # "_default": {"critical": 444},
+}
+
+# Optional dedicated channel for the daily /oao_stats snapshot.
+# Falls back to ALERT_CHANNEL_ID (then to LOG_CHANNEL_ID) if 0.
+STATS_CHANNEL_ID: int = 0
+# Hour of the day (0-23, UTC) at which the daily stats post fires.
+STATS_POST_HOUR_UTC: int = 12
+
 # =========================================================================
 # GAME / DOMAIN CONSTANTS
 # =========================================================================
@@ -108,6 +132,15 @@ DASHBOARD_REFRESH_INTERVAL_MIN: int = 5
 API_TIMEOUT_SECONDS: int = 15
 API_RETRY_ATTEMPTS: int = 3
 API_RETRY_BASE_DELAY: float = 1.0  # exponential backoff base (seconds)
+
+# =========================================================================
+# PERSISTENCE (backlog #1 — survive restarts)
+# =========================================================================
+# Location for the small JSON file that stores dashboard message ids so
+# refresh_dashboard() can keep editing them after a bot restart.
+STATE_FILE_PATH: Path = Path(
+    os.getenv("STATE_FILE_PATH", str(Path(__file__).parent / ".bot_state.json"))
+)
 
 
 def validate() -> None:
