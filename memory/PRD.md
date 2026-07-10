@@ -37,6 +37,11 @@ and a new Ratholes management feature (lat/lon + image upload).
 - **Timezone fix (2026-02)** — Generator `updated_at` now writes naive UTC
   ISO strings (no `+00:00`) so MySQL strict mode accepts them, restoring
   correct countdown math. Confirmed working by user.
+- **Rathole embed always shows Coordinates (2026-02)** — regression fix
+  after user reported missing lat/lon on the browse card. The
+  `_rathole_embed` function now always renders a `Coordinates` field
+  (using `—` when unset), and `"0"` is treated as a valid coordinate.
+  Verified by 7 new pytest regression tests in `tests/test_ratholes.py`.
 
 ## Prioritised Backlog
 ### P2 / Future (no active requests)
