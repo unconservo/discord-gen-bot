@@ -1,4 +1,4 @@
-"""Regression: stats snapshot embed must include ratholes count."""
+"""Regression tests for the stats snapshot embed."""
 
 from __future__ import annotations
 
@@ -8,6 +8,26 @@ import pytest
 
 from cogs.stats import build_stats_embed
 from config import API_GET, API_RATHOLES, API_SERVER_SUMMARY, SERVERS
+
+
+@pytest.mark.asyncio
+async def test_stats_embed_title_and_footer_and_dashboard_hint():
+    """Regression: title renamed to 'OAO Servers Snapshot', footer/hint must
+    mention the auto-refresh interval and how to open the control center."""
+
+    async def fake_get(url, params=None):
+        return {} if url != API_GET else []
+
+    with patch("cogs.stats.api_client") as fake_client:
+        fake_client.get = AsyncMock(side_effect=fake_get)
+        embed = await build_stats_embed()
+
+    assert embed.title == "OAO Servers Snapshot"
+    assert embed.footer.text is not None
+    assert "min" in embed.footer.text.lower()
+    combined = " ".join(f.value for f in embed.fields)
+    assert "/oao_dashboard" in combined
+    assert "OAO Control Center" in combined
 
 
 @pytest.mark.asyncio
@@ -41,15 +61,13 @@ async def test_stats_embed_includes_ratholes_per_server_and_total():
         fake_client.get = AsyncMock(side_effect=fake_get)
         embed = await build_stats_embed()
 
-    # Each server row must mention Ratholes.
-    for field in embed.fields:
+    server_fields = [f for f in embed.fields if f.name.startswith("Server ")]
+    for field in server_fields:
         assert "Ratholes" in field.value, f"missing on {field.name}"
 
-    # First two servers should show their real counts.
     first = next(f for f in embed.fields if f.name == f"Server {SERVERS[0]}")
     assert "Ratholes: 2" in first.value
     second = next(f for f in embed.fields if f.name == f"Server {SERVERS[1]}")
     assert "Ratholes: 1" in second.value
 
-    # Description must include the total (2 + 1 = 3).
     assert "Ratholes:** 3" in embed.description or "Ratholes: 3" in embed.description

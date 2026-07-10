@@ -1,0 +1,14 @@
+{
+  "summary": "Ran pytest suite for Discord bot at /app/discord-bot. All 48 tests passed including the new regression test_stats_embed_title_and_footer_and_dashboard_hint and the updated test_refresh_dashboard tests.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/discord-bot/tests/", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "N/A"},
+  "seed_data_creation": "",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Discord bot only; 48/48 pytest passing. Stats embed changes verified."
+}

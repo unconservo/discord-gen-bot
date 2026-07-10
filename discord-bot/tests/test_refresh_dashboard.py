@@ -17,7 +17,7 @@ async def test_refresh_dashboard_uses_stats_embed_not_generator_list():
     fake_message = MagicMock()
     fake_message.edit = AsyncMock()
 
-    stats_embed = discord.Embed(title="OAO Daily Snapshot")
+    stats_embed = discord.Embed(title="OAO Servers Snapshot")
 
     with patch(
         "state.state.all_dashboards",
@@ -31,7 +31,7 @@ async def test_refresh_dashboard_uses_stats_embed_not_generator_list():
     fake_message.edit.assert_awaited_once()
     kwargs = fake_message.edit.call_args.kwargs
     used_embed = kwargs["embed"]
-    assert used_embed.title == "OAO Daily Snapshot"
+    assert used_embed.title == "OAO Servers Snapshot"
     # It must NOT be the huge generator dashboard embed.
     assert used_embed.title != "Generator Dashboard"
 
@@ -42,7 +42,7 @@ async def test_refresh_dashboard_noop_when_no_registered_dashboards():
         "state.state.all_dashboards", new=AsyncMock(return_value={})
     ), patch(
         "cogs.stats.build_stats_embed",
-        new=AsyncMock(return_value=discord.Embed(title="OAO Daily Snapshot")),
+        new=AsyncMock(return_value=discord.Embed(title="OAO Servers Snapshot")),
     ) as fake_build:
         await generators.refresh_dashboard(bot=MagicMock())
         fake_build.assert_not_awaited()
