@@ -124,11 +124,35 @@ def test_embed_shows_coordinates_when_present():
     assert "72.1" in coord_field.value
 
 
-def test_embed_hides_coordinates_when_absent():
+def test_embed_always_shows_coordinates_section_with_placeholder_when_empty():
+    """Regression: user reported the coords line was missing entirely; it must
+    always render (with a placeholder) so users can distinguish 'not entered'
+    from 'field is broken'."""
+    for missing_row in (
+        {"rathole_name": "Cave-A", "description": "x"},  # keys absent
+        {"rathole_name": "Cave-A", "description": "x", "lat": None, "lon": None},
+        {"rathole_name": "Cave-A", "description": "x", "lat": "", "lon": ""},
+    ):
+        embed = _rathole_embed(missing_row, index=0, total=1, server="2491")
+        coord_field = next(
+            (f for f in embed.fields if f.name == "Coordinates"), None
+        )
+        assert coord_field is not None, f"missing on {missing_row}"
+        assert "—" in coord_field.value
+
+
+def test_embed_shows_zero_coordinates():
+    """Regression: '0' is a valid coordinate (equator / prime meridian) and
+    must not be hidden."""
     embed = _rathole_embed(
-        {"rathole_name": "Cave-A", "description": "x"},
+        {"rathole_name": "Cave-A", "description": "x", "lat": "0", "lon": "0"},
         index=0,
         total=1,
         server="2491",
     )
-    assert not any(f.name == "Coordinates" for f in embed.fields)
+    coord_field = next(
+        (f for f in embed.fields if f.name == "Coordinates"), None
+    )
+    assert coord_field is not None
+    assert "0" in coord_field.value
+    assert "—" not in coord_field.value
