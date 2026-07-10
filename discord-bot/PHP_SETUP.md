@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS ratholes (
     server       VARCHAR(16)  NOT NULL,
     rathole_name VARCHAR(255) NOT NULL,
     description  TEXT         NULL,
+    lat          VARCHAR(32)  NULL,
+    lon          VARCHAR(32)  NULL,
     image_url    VARCHAR(1000) NULL,
     created_by   VARCHAR(64)  NULL,
     created_at   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
@@ -27,6 +29,19 @@ CREATE TABLE IF NOT EXISTS ratholes (
 
 The `UNIQUE KEY (server, rathole_name)` lets `/rathole_edit` and
 `/rathole_delete` target a rathole by (server, name) without needing IDs.
+
+### If you already created the table without lat/lon
+
+Run this **migration** to add the two new columns to your existing table:
+
+```sql
+ALTER TABLE ratholes
+    ADD COLUMN lat VARCHAR(32) NULL AFTER description,
+    ADD COLUMN lon VARCHAR(32) NULL AFTER lat;
+```
+
+`lat` / `lon` are stored as strings so users can enter them however
+they like (e.g. `"45.6"`, `"45.62 N"`) without validation pain.
 
 ---
 
@@ -49,7 +64,8 @@ if ($_GET['key'] != 'SUPER_SECRET_KEY') {
 $server = mysqli_real_escape_string($conn, $_GET['server'] ?? '');
 
 $result = $conn->query("
-    SELECT id, server, rathole_name, description, image_url, created_by, created_at
+    SELECT id, server, rathole_name, description, lat, lon,
+           image_url, created_by, created_at
     FROM ratholes
     WHERE server = '$server'
     ORDER BY rathole_name ASC
@@ -77,6 +93,8 @@ if ($_GET['key'] != 'SUPER_SECRET_KEY') {
 $server       = mysqli_real_escape_string($conn, $_GET['server']       ?? '');
 $name         = mysqli_real_escape_string($conn, $_GET['rathole_name'] ?? '');
 $description  = mysqli_real_escape_string($conn, $_GET['description']  ?? '');
+$lat          = mysqli_real_escape_string($conn, $_GET['lat']          ?? '');
+$lon          = mysqli_real_escape_string($conn, $_GET['lon']          ?? '');
 $image_url    = mysqli_real_escape_string($conn, $_GET['image_url']    ?? '');
 $created_by   = mysqli_real_escape_string($conn, $_GET['created_by']   ?? '');
 
@@ -85,18 +103,20 @@ if ($server === '' || $name === '') {
     exit;
 }
 
-// If image_url is empty, keep whatever value already exists on an update.
+// If image_url is empty on an update, keep whatever value already exists.
 $image_expr = $image_url === ''
     ? "COALESCE(image_url, '')"
     : "'$image_url'";
 
 $conn->query("
     INSERT INTO ratholes
-        (server, rathole_name, description, image_url, created_by)
+        (server, rathole_name, description, lat, lon, image_url, created_by)
     VALUES
-        ('$server', '$name', '$description', '$image_url', '$created_by')
+        ('$server', '$name', '$description', '$lat', '$lon', '$image_url', '$created_by')
     ON DUPLICATE KEY UPDATE
         description = '$description',
+        lat         = '$lat',
+        lon         = '$lon',
         image_url   = $image_expr,
         updated_at  = CURRENT_TIMESTAMP
 ");
@@ -125,13 +145,11 @@ if ($server === '' || $name === '') {
 
 $sets = [];
 
-if (array_key_exists('description', $_GET)) {
-    $description = mysqli_real_escape_string($conn, $_GET['description']);
-    $sets[] = "description = '$description'";
-}
-if (array_key_exists('image_url', $_GET)) {
-    $image_url = mysqli_real_escape_string($conn, $_GET['image_url']);
-    $sets[] = "image_url = '$image_url'";
+foreach (['description', 'lat', 'lon', 'image_url'] as $field) {
+    if (array_key_exists($field, $_GET)) {
+        $value = mysqli_real_escape_string($conn, $_GET[$field]);
+        $sets[] = "$field = '$value'";
+    }
 }
 
 if (empty($sets)) {
