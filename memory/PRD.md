@@ -3,7 +3,9 @@
 ## Original Problem
 Refactor an existing single-file `bot.py` (2716 lines) Discord bot into a
 clean cog-based project, apply 8 specific bug fixes, and produce a
-ready-to-deploy repo for Railway.
+ready-to-deploy repo for Railway. Follow-on requests added persistent
+views, per-server alert channels, tests+CI, `/oao_stats` daily snapshot,
+and a new Ratholes management feature (lat/lon + image upload).
 
 ## User Personas
 - **Bot operator** (repo owner) — deploys to Railway, configures env vars.
@@ -11,57 +13,52 @@ ready-to-deploy repo for Railway.
 
 ## Core Requirements (static)
 - discord.py + aiohttp + python-dotenv, Python 3.11+
-- Keep all existing features and command names/UX
 - Cog-based structure with clear separation of domain concerns
 - Env-var-driven secrets (`TOKEN`, `API_KEY`)
 - Retry-with-backoff API client
 - Thread/async-safe cross-cog state manager
 - Railway-ready (`Procfile`, `.env.example`, README with deploy steps)
 
-## Delivered — 2026-01
-### Structure
+## Delivered
+### 2026-01 — Refactor + 8 bug fixes
 - `bot.py`, `config.py`, `api_client.py`, `state.py`, `utils.py`
 - `cogs/`: generators, dinos, spam_zones, dashboard, alerts, logging_cog
-- `requirements.txt`, `Procfile`, `.env.example`, `.gitignore`, `README.md`
+- All 8 original bug fixes applied and verified via sanity tests.
 
-### Bug fixes (all 8)
-1. `refresh_dashboard()` — real implementation, edits stored messages.
-2. `DEFAULT_ROLE` — defined in `config.py`, safe fallback in alerts.
-3. `API_SPAM_MAP` duplicate definition removed.
-4. `last_deleted`/`last_alerts`/`last_refuel_user`/dashboard registry moved
-   into `StateManager` with `asyncio.Lock`.
-5. Alert resolution only fires when state returns to `HEALTHY`; escalations
-   edit the existing alert message in place.
-6. `updated_at` day math is timezone-aware (`datetime.now(timezone.utc)`)
-   with clamp-to-zero (`utils.effective_days`).
-7. `API_KEY` read from `os.getenv("API_KEY")`; startup fails fast if missing.
-8. API calls retry 3× with exponential backoff (1s / 2s / 4s) via
-   `ApiClient._request`.
-
-### Verified via sanity tests (no Discord runtime available here)
-- Lint clean, all cogs import
-- effective_days handles naive/aware timestamps + clamp
-- classify() correctly maps hours -> AlertState
-- Retry loop performs exactly N attempts then returns []
-- API_SPAM_MAP defined exactly once
-- API_KEY reads from env
+### 2026-02 — Feature adds
+- **Persistent views** across bot restarts.
+- **Per-server / per-severity alert channels**.
+- **`/oao_stats`** daily snapshot command.
+- **`tests/`** pytest suite.
+- **Ratholes CRUD** feature (`cogs/ratholes.py`) — Modals-based, with
+  Latitude/Longitude fields.
+- **Rathole image upload flow** — 2-step prompt-then-drop pattern; bot
+  POSTs image to PHP `upload_rathole_image.php` and stores permanent URL.
+- **Timezone fix (2026-02)** — Generator `updated_at` now writes naive UTC
+  ISO strings (no `+00:00`) so MySQL strict mode accepts them, restoring
+  correct countdown math. Confirmed working by user.
 
 ## Prioritised Backlog
-### P1 (post-deploy)
-- Fill actual channel/role IDs in `config.py`
-- Point Railway env vars `TOKEN` and `API_KEY`
-- Live-fire smoke test in the Discord server
-
-### P2 / Future
+### P2 / Future (no active requests)
 - Per-user permission gates via Discord role checks in modals
-- Multiple alert channels (per server or per severity)
-- Persistent view registration on startup for durable UI after restarts
-- Unit tests directory (`tests/`) + CI
+- Optional: additional Rathole fields (tags, visibility, notes)
+- Optional: CI workflow to run pytest on push
 
 ## Files of interest
-- `discord-bot/config.py` — all constants & endpoints
+- `discord-bot/config.py` — constants & endpoints (incl. `API_UPLOAD_RATHOLE_IMAGE`, `API_RATHOLES`)
 - `discord-bot/api_client.py` — retries + timeouts
 - `discord-bot/state.py` — StateManager
 - `discord-bot/utils.py` — effective_days, format_time
-- `discord-bot/cogs/alerts.py` — bug fix #5 state-machine
-- `discord-bot/cogs/generators.py::refresh_dashboard` — bug fix #1
+- `discord-bot/cogs/generators.py` — refuel modals + naive-UTC datetime write
+- `discord-bot/cogs/alerts.py` — alert state machine
+- `discord-bot/cogs/ratholes.py` — Rathole CRUD, modals, image upload
+- `discord-bot/PHP_SETUP.md` — SQL schemas + PHP endpoints for user's backend
+
+## Critical Ops Notes
+- **MySQL strict mode**: never send timezone-aware ISO timestamps to the PHP
+  backend. Use naive UTC (`datetime.utcnow().isoformat()` style).
+- **Discord Modals cannot accept file uploads** — Ratholes uses a
+  prompt+drop pattern with a 90s wait.
+- **Railway env vars** must be explicitly *shared* to the bot service.
+- **DB is external** (user's PHP/MySQL). Schema changes go through
+  `PHP_SETUP.md` for the user to apply manually.
