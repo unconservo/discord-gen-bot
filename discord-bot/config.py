@@ -61,7 +61,7 @@ API_UPLOAD_RATHOLE_IMAGE: str = f"{API_BASE}/upload_rathole_image.php"
 API_SERVER_SUMMARY: str = f"{API_BASE}/server_summary.php"
 
 # =========================================================================
-# BATTLEMETRICS (Ark: Survival Ascended player tracking)
+# BATTLEMETRICS (Ark: Survival Ascended — count-only, anonymous)
 # =========================================================================
 # Map internal server tag -> BattleMetrics server ID.
 # Look up each server at https://www.battlemetrics.com/servers/arksa .
@@ -75,44 +75,9 @@ BATTLEMETRICS_IDS: Dict[str, str] = {
 }
 BATTLEMETRICS_BASE: str = "https://api.battlemetrics.com/servers"
 
-# How often (minutes) the player-tracker loop polls BattleMetrics.
-# BattleMetrics itself refreshes every ~2 min, so anything below that
-# is wasted.
-BATTLEMETRICS_POLL_INTERVAL_MIN: int = 2
-
-# Dedicated Discord channel for join/leave notifications.
-# Set PLAYER_TRACKER_CHANNEL_ID in Railway env vars — falls back to
-# LOG_CHANNEL_ID if 0, or skip alerts entirely if both are 0.
-PLAYER_TRACKER_CHANNEL_ID: int = int(os.getenv("PLAYER_TRACKER_CHANNEL_ID", "0"))
-
-# BattleMetrics API OAuth token — REQUIRED to see the live player list.
-# Without it the API returns the player COUNT but not the LIST.
-# Get one at: https://www.battlemetrics.com/developers/token
-# Scopes needed: "Player Flags", "Player Notes", "Player Identifiers"
-# Set BATTLEMETRICS_TOKEN in Railway env vars.
-BATTLEMETRICS_TOKEN: Optional[str] = os.getenv("BATTLEMETRICS_TOKEN")
-
-# =========================================================================
-# A2S RELAY (Steam A2S UDP → HTTP bridge)
-#
-# BattleMetrics won't expose player names, so we route through an OAO
-# A2S relay running on a home box / VPS (see /oao-a2s-relay). The relay
-# talks A2S UDP to each ARK server and returns JSON.
-#
-# Per-server (ip, portQuery) taken from BattleMetrics — override an entry
-# below if the game admin changes the port.
-# =========================================================================
-RELAY_URL: Optional[str] = os.getenv("RELAY_URL")  # e.g. https://your-tunnel.trycloudflare.com
-RELAY_API_KEY: Optional[str] = os.getenv("RELAY_API_KEY")
-
-ARK_SERVER_ENDPOINTS: Dict[str, tuple] = {
-    "2491": ("5.62.112.81", 7785),
-    "2175": ("5.62.122.45", 7777),
-    "2513": ("172.240.122.92", 7777),
-    "2779": ("5.62.114.11", 7777),
-    "2609": ("173.234.106.159", 7779),
-    "2875": ("5.62.115.3", 7781),
-}
+# ARK: Survival Ascended official servers sit behind Steam Datagram Relay
+# so live player *names* can't be fetched via API or A2S. We display the
+# count from BattleMetrics and link out to their web page for the roster.
 
 # =========================================================================
 # DISCORD IDs (fill these in with your real IDs)
