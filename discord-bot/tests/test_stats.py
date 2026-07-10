@@ -57,13 +57,19 @@ async def test_stats_embed_includes_ratholes_per_server_and_total():
             return []
         return []
 
-    with patch("cogs.stats.api_client") as fake_client:
+    async def fake_bm(bm_id):
+        return {"name": "x", "status": "online", "count": 5, "max": 70, "players": []}
+
+    with patch("cogs.stats.api_client") as fake_client, patch(
+        "cogs.players.fetch_bm_server", new=AsyncMock(side_effect=fake_bm)
+    ):
         fake_client.get = AsyncMock(side_effect=fake_get)
         embed = await build_stats_embed()
 
     server_fields = [f for f in embed.fields if f.name.startswith("Server ")]
     for field in server_fields:
         assert "Ratholes" in field.value, f"missing on {field.name}"
+        assert "Players:" in field.value, f"players missing on {field.name}"
 
     first = next(f for f in embed.fields if f.name == f"Server {SERVERS[0]}")
     assert "Ratholes: 2" in first.value
@@ -71,3 +77,4 @@ async def test_stats_embed_includes_ratholes_per_server_and_total():
     assert "Ratholes: 1" in second.value
 
     assert "Ratholes:** 3" in embed.description or "Ratholes: 3" in embed.description
+    assert "Players online:" in embed.description
