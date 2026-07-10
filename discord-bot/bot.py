@@ -57,16 +57,25 @@ def make_bot() -> commands.Bot:
     @bot.event
     async def on_ready() -> None:
         # Guild-scoped sync is nearly instant; global sync can take up to
-        # ~1 hour. Set DEV_GUILD_ID in Railway env for immediate testing.
+        # ~1 hour. Set DEV_GUILD_ID (comma-separated for multiple) for
+        # immediate availability.
         try:
-            if config.DEV_GUILD_ID:
-                guild = discord.Object(id=config.DEV_GUILD_ID)
-                bot.tree.copy_global_to(guild=guild)
-                synced = await bot.tree.sync(guild=guild)
+            if config.DEV_GUILD_IDS:
+                total = 0
+                for gid in config.DEV_GUILD_IDS:
+                    guild = discord.Object(id=gid)
+                    bot.tree.copy_global_to(guild=guild)
+                    synced = await bot.tree.sync(guild=guild)
+                    total += len(synced)
+                    log.info(
+                        "Synced %d slash command(s) to guild %s (instant).",
+                        len(synced),
+                        gid,
+                    )
                 log.info(
-                    "Synced %d slash command(s) to guild %s (instant).",
-                    len(synced),
-                    config.DEV_GUILD_ID,
+                    "Total: %d slash commands synced across %d guild(s).",
+                    total,
+                    len(config.DEV_GUILD_IDS),
                 )
             else:
                 synced = await bot.tree.sync()

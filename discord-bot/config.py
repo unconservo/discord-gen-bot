@@ -136,14 +136,29 @@ API_RETRY_BASE_DELAY: float = 1.0  # exponential backoff base (seconds)
 # =========================================================================
 # SLASH COMMAND SYNC
 # =========================================================================
-# If set, slash commands are synced to this specific guild (server) — this is
-# effectively instantaneous. Leave unset (0) for a global sync, which can take
-# up to ~1 hour to propagate to every guild the bot is in.
-_dev_guild_raw = os.getenv("DEV_GUILD_ID", "0")
-try:
-    DEV_GUILD_ID: int = int(_dev_guild_raw)
-except ValueError:
-    DEV_GUILD_ID = 0
+# One or more Discord GUILD ids (comma-separated) to sync slash commands to
+# instantly on startup. Leave unset for a global sync (up to ~1h propagation).
+#
+# NOTE: this is your Discord community/server id, NOT an ARK server tag.
+# In Discord: Settings -> Advanced -> Developer Mode ON, then right-click
+# your community icon -> Copy Server ID.
+#
+# Examples:
+#   DEV_GUILD_ID=123456789012345678
+#   DEV_GUILD_ID=123456789012345678,987654321098765432
+_dev_guild_raw = os.getenv("DEV_GUILD_ID", "")
+DEV_GUILD_IDS: List[int] = []
+for _piece in _dev_guild_raw.split(","):
+    _piece = _piece.strip()
+    if not _piece:
+        continue
+    try:
+        DEV_GUILD_IDS.append(int(_piece))
+    except ValueError:
+        pass
+
+# Backwards-compatible single-value alias (first id, or 0 if none).
+DEV_GUILD_ID: int = DEV_GUILD_IDS[0] if DEV_GUILD_IDS else 0
 
 # =========================================================================
 # PERSISTENCE (backlog #1 — survive restarts)
