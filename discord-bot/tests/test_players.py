@@ -32,7 +32,7 @@ class _FakeResp:
 class _FakeSession:
     def __init__(self, payload):
         self._payload = payload
-    def get(self, url):
+    def get(self, url, headers=None):
         return _FakeResp(self._payload)
     async def __aenter__(self):
         return self
@@ -133,6 +133,26 @@ def test_players_embed_empty_roster_online():
     embed = build_players_embed("2491", data)
     combined = " ".join(f.value for f in embed.fields)
     assert "No players online" in combined
+
+
+def test_players_embed_hints_missing_token_when_count_but_no_list(monkeypatch):
+    """Regression: when BM returns count>0 but no player list, tell the user
+    the BATTLEMETRICS_TOKEN env var is missing."""
+    from cogs import players as players_mod
+
+    monkeypatch.setattr(players_mod, "BATTLEMETRICS_TOKEN", None)
+    data = {
+        "name": "x",
+        "status": "online",
+        "count": 3,
+        "max": 70,
+        "players": [],
+        "player_details": {},
+    }
+    embed = build_players_embed("2491", data)
+    combined = " ".join(f.value for f in embed.fields)
+    assert "BATTLEMETRICS_TOKEN" in combined
+    assert "battlemetrics.com/developers/token" in combined
 
 
 def test_players_embed_offline_message():

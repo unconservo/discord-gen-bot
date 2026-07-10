@@ -24,6 +24,7 @@ from config import (
     BATTLEMETRICS_BASE,
     BATTLEMETRICS_IDS,
     BATTLEMETRICS_POLL_INTERVAL_MIN,
+    BATTLEMETRICS_TOKEN,
     LOG_CHANNEL_ID,
     PLAYER_TRACKER_CHANNEL_ID,
     SERVERS,
@@ -58,10 +59,13 @@ async def fetch_bm_server(bm_id: str) -> Dict[str, Any]:
     can render 'unknown' without crashing.
     """
     url = f"{BATTLEMETRICS_BASE}/{bm_id}?include=player,session"
+    headers = {}
+    if BATTLEMETRICS_TOKEN:
+        headers["Authorization"] = f"Bearer {BATTLEMETRICS_TOKEN}"
     try:
         timeout = aiohttp.ClientTimeout(total=10)
         async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(url) as resp:
+            async with session.get(url, headers=headers) as resp:
                 payload = await resp.json(content_type=None)
     except Exception as e:  # noqa: BLE001
         log.warning("BattleMetrics fetch failed for %s: %s", bm_id, e)
@@ -160,18 +164,26 @@ def build_players_embed(server: str, data: Dict[str, Any]) -> discord.Embed:
         for idx in range(0, len(players), chunk):
             slice_ = players[idx : idx + chunk]
             embed.add_field(
-                name=f"Roster ({idx + 1}-{idx + len(slice_)})",
+                name=f"Players ({idx + 1}-{idx + len(slice_)})",
                 value="\n".join(_line(p) for p in slice_),
                 inline=False,
             )
     else:
-        embed.add_field(
-            name="Roster",
-            value="*No players online.*"
-            if status == "online"
-            else "*Server offline or unreachable.*",
-            inline=False,
-        )
+        # Count > 0 but no player list -> BM token likely missing.
+        count = int(data.get("count") or 0)
+        if count > 0 and not BATTLEMETRICS_TOKEN:
+            msg = (
+                f"*{count} online — but the player list is hidden.*\n"
+                "Set the `BATTLEMETRICS_TOKEN` env var on Railway to see names.\n"
+                "Get a free token at https://www.battlemetrics.com/developers/token"
+            )
+        elif count > 0:
+            msg = f"*{count} online but BattleMetrics is not exposing their names right now.*"
+        elif status == "online":
+            msg = "*No players online.*"
+        else:
+            msg = "*Server offline or unreachable.*"
+        embed.add_field(name="Players", value=msg, inline=False)
 
     embed.set_footer(text="Data via BattleMetrics")
     return embed

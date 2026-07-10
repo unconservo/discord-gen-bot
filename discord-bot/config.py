@@ -85,6 +85,13 @@ BATTLEMETRICS_POLL_INTERVAL_MIN: int = 2
 # LOG_CHANNEL_ID if 0, or skip alerts entirely if both are 0.
 PLAYER_TRACKER_CHANNEL_ID: int = int(os.getenv("PLAYER_TRACKER_CHANNEL_ID", "0"))
 
+# BattleMetrics API OAuth token — REQUIRED to see the live player list.
+# Without it the API returns the player COUNT but not the LIST.
+# Get one at: https://www.battlemetrics.com/developers/token
+# Scopes needed: "Player Flags", "Player Notes", "Player Identifiers"
+# Set BATTLEMETRICS_TOKEN in Railway env vars.
+BATTLEMETRICS_TOKEN: Optional[str] = os.getenv("BATTLEMETRICS_TOKEN")
+
 # =========================================================================
 # DISCORD IDs (fill these in with your real IDs)
 # =========================================================================
