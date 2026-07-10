@@ -210,7 +210,10 @@ class RefuelModal(discord.ui.Modal, title="Refuel Generator"):
             {
                 "name": self.name,
                 "days": val,
-                "updated_at": now_utc().isoformat(),
+                # Match the original bot's format: naive-UTC ISO without a
+                # timezone suffix. MySQL DATETIME/TIMESTAMP columns reject
+                # the "+00:00" suffix produced by an aware datetime.
+                "updated_at": now_utc().replace(tzinfo=None).isoformat(),
             },
         )
 
