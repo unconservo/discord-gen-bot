@@ -134,6 +134,18 @@ API_RETRY_ATTEMPTS: int = 3
 API_RETRY_BASE_DELAY: float = 1.0  # exponential backoff base (seconds)
 
 # =========================================================================
+# SLASH COMMAND SYNC
+# =========================================================================
+# If set, slash commands are synced to this specific guild (server) — this is
+# effectively instantaneous. Leave unset (0) for a global sync, which can take
+# up to ~1 hour to propagate to every guild the bot is in.
+_dev_guild_raw = os.getenv("DEV_GUILD_ID", "0")
+try:
+    DEV_GUILD_ID: int = int(_dev_guild_raw)
+except ValueError:
+    DEV_GUILD_ID = 0
+
+# =========================================================================
 # PERSISTENCE (backlog #1 — survive restarts)
 # =========================================================================
 # Location for the small JSON file that stores dashboard message ids so

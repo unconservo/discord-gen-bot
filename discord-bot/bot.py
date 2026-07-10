@@ -56,7 +56,28 @@ def make_bot() -> commands.Bot:
 
     @bot.event
     async def on_ready() -> None:
-        await bot.tree.sync()
+        # Guild-scoped sync is nearly instant; global sync can take up to
+        # ~1 hour. Set DEV_GUILD_ID in Railway env for immediate testing.
+        try:
+            if config.DEV_GUILD_ID:
+                guild = discord.Object(id=config.DEV_GUILD_ID)
+                bot.tree.copy_global_to(guild=guild)
+                synced = await bot.tree.sync(guild=guild)
+                log.info(
+                    "Synced %d slash command(s) to guild %s (instant).",
+                    len(synced),
+                    config.DEV_GUILD_ID,
+                )
+            else:
+                synced = await bot.tree.sync()
+                log.info(
+                    "Synced %d slash command(s) globally (may take up to ~1h "
+                    "to appear in every guild).",
+                    len(synced),
+                )
+        except discord.DiscordException as e:
+            log.exception("Slash-command sync failed: %s", e)
+
         await bot.change_presence(
             activity=discord.Game(name="OAO Control Center")
         )
