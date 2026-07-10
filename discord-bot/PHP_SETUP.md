@@ -175,6 +175,97 @@ echo json_encode(['ok' => true]);
 ?>
 ```
 
+### `/discord/upload_rathole_image.php`
+
+Receives a multipart file upload from the bot and writes it to
+`/discord/ratholes/`. Also updates the row's `image_url` so the browse
+view immediately shows the new picture. Returns `{ "ok": true, "url": "..." }`.
+
+```php
+<?php
+include 'db.php';
+header('Content-Type: application/json');
+
+if ($_GET['key'] != 'SUPER_SECRET_KEY') {
+    die();
+}
+
+$server = $_GET['server']       ?? '';
+$name   = $_GET['rathole_name'] ?? '';
+
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or name']);
+    exit;
+}
+if (!isset($_FILES['file']) || $_FILES['file']['error'] !== UPLOAD_ERR_OK) {
+    echo json_encode(['error' => 'no file uploaded']);
+    exit;
+}
+
+// Make sure the folder exists.
+$upload_dir = __DIR__ . '/ratholes/';
+if (!is_dir($upload_dir)) {
+    mkdir($upload_dir, 0755, true);
+}
+
+// Only allow common image extensions.
+$original = $_FILES['file']['name'];
+$ext = strtolower(pathinfo($original, PATHINFO_EXTENSION));
+$allowed = ['png', 'jpg', 'jpeg', 'gif', 'webp'];
+if (!in_array($ext, $allowed, true)) {
+    echo json_encode(['error' => 'unsupported extension']);
+    exit;
+}
+
+// Build a safe unique filename: <server>_<name>_<timestamp>.<ext>
+$slug = preg_replace('/[^a-zA-Z0-9_-]/', '_', $server . '_' . $name);
+$filename = $slug . '_' . time() . '.' . $ext;
+$dest = $upload_dir . $filename;
+
+if (!move_uploaded_file($_FILES['file']['tmp_name'], $dest)) {
+    echo json_encode(['error' => 'move failed']);
+    exit;
+}
+
+$public_url = 'https://www.t-doc.co.za/discord/ratholes/' . $filename;
+
+// Update the DB row so the bot's next fetch shows the image.
+$server_safe = mysqli_real_escape_string($conn, $server);
+$name_safe   = mysqli_real_escape_string($conn, $name);
+$url_safe    = mysqli_real_escape_string($conn, $public_url);
+
+$conn->query("
+    UPDATE ratholes
+    SET image_url = '$url_safe'
+    WHERE server = '$server_safe' AND rathole_name = '$name_safe'
+");
+
+echo json_encode(['ok' => true, 'url' => $public_url]);
+?>
+```
+
+### Create the storage folder
+
+Manually create the folder once (or let the PHP endpoint auto-create on the first upload):
+
+```
+/discord/ratholes/
+```
+
+Make sure the folder is writable by the PHP process (usually `755` and owned by the web user).
+
+Optional but recommended — drop this `.htaccess` inside `/discord/ratholes/` to disallow PHP execution from that folder:
+
+```apache
+# /discord/ratholes/.htaccess
+<FilesMatch "\.(?i:php|phtml|phar)$">
+    Require all denied
+</FilesMatch>
+Options -Indexes
+```
+
+That way even if someone tricks you into uploading a `.php` file, it can't be executed.
+
 ---
 
 ## 3. Test manually
@@ -201,22 +292,19 @@ Should return an array with the "Test" row.
 
 ## 4. Usage in Discord
 
-- `/rathole_add server:2491 name:"Blue Ob" description:"Behind the rock next to swamp" image:<attach a screenshot>`
-- `/rathole_edit server:2491 name:"Blue Ob" image:<new screenshot>`
-- `/rathole_delete server:2491 name:"Blue Ob"`
-- **Server menu → Ratholes button** → paginated view of all ratholes for that server, with images embedded.
+The bot has **no** `/rathole_*` slash commands. Everything is done from the
+Ratholes button on the server menu.
 
-## Notes on image persistence
+1. `/oao_dashboard` -> pick a server -> **Ratholes**
+2. Click **Add Rathole** -> modal (name + description) -> submit ->
+   bot immediately asks: "Post an image in this channel within 90s..."
+3. Drop a PNG/JPG in that channel. The bot re-uploads it to
+   `/discord/ratholes/<server>_<name>_<timestamp>.<ext>` on your PHP
+   backend and stores the permanent URL in the `image_url` column.
+4. **Upload Image** button -> pick an existing rathole -> drop a file
+   the same way to replace or add its image.
 
-Discord attachment URLs are signed and can expire after ~24h if they are
-never re-embedded by a bot. Because the bot re-embeds them on every view
-(via `embed.set_image(url=...)`), Discord auto-renews them and they stay
-usable in practice. If you ever need bullet-proof image storage, consider:
+## Image lifetime
 
-- Re-uploading the attachment to a dedicated "rathole storage" Discord
-  channel and storing the resulting message id, then fetching that
-  message and reading its attachment URL on demand, OR
-- Uploading to an external host (Imgur, S3, Cloudinary) and storing that
-  URL instead.
-
-Both are drop-in additions later — no schema change needed.
+Images now live under your own domain (`t-doc.co.za/discord/ratholes/`),
+so they never expire the way Discord CDN URLs can. No maintenance needed.
