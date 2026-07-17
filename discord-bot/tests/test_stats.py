@@ -31,7 +31,47 @@ async def test_stats_embed_title_and_footer_and_dashboard_hint():
 
 
 @pytest.mark.asyncio
-async def test_stats_embed_includes_ratholes_per_server_and_total():
+async def test_stats_embed_colour_codes_servers_by_generator_state():
+    """Regression: server rows should show a red/yellow/green/white circle
+    based on generator fuel state so the tribe knows at a glance."""
+
+    async def fake_get(url, params=None):
+        server = (params or {}).get("server") if params else None
+        if url == API_SERVER_SUMMARY:
+            if server == SERVERS[0]:
+                return {"generators": 10, "critical": 3, "low": 1, "healthy": 6,
+                        "dino_feed": 0, "spam_zones": 0}
+            if server == SERVERS[1]:
+                return {"generators": 10, "critical": 0, "low": 5, "healthy": 5,
+                        "dino_feed": 0, "spam_zones": 0}
+            if server == SERVERS[2]:
+                return {"generators": 10, "critical": 0, "low": 0, "healthy": 10,
+                        "dino_feed": 0, "spam_zones": 0}
+            return {}  # remaining servers -> unknown (white)
+        if url == API_RATHOLES:
+            return []
+        if url == API_GET:
+            return []
+        return []
+
+    async def fake_bm(bm_id):
+        return {"name": "x", "status": "online", "count": 0, "max": 70, "players": []}
+
+    with patch("cogs.stats.api_client") as fake_client, patch(
+        "cogs.players.fetch_bm_server", new=AsyncMock(side_effect=fake_bm)
+    ):
+        fake_client.get = AsyncMock(side_effect=fake_get)
+        embed = await build_stats_embed()
+
+    field_names = [f.name for f in embed.fields if "Server " in f.name]
+    # critical>0 -> red
+    assert any("\N{LARGE RED CIRCLE}" in n and SERVERS[0] in n for n in field_names)
+    # low>0, critical=0 -> yellow
+    assert any("\N{LARGE YELLOW CIRCLE}" in n and SERVERS[1] in n for n in field_names)
+    # all healthy -> green
+    assert any("\N{LARGE GREEN CIRCLE}" in n and SERVERS[2] in n for n in field_names)
+    # missing/empty summary -> white
+    assert any("\N{MEDIUM WHITE CIRCLE}" in n for n in field_names)
     """User reported: the auto-posted stats snapshot did not show ratholes."""
 
     per_server_ratholes = {
@@ -66,14 +106,14 @@ async def test_stats_embed_includes_ratholes_per_server_and_total():
         fake_client.get = AsyncMock(side_effect=fake_get)
         embed = await build_stats_embed()
 
-    server_fields = [f for f in embed.fields if f.name.startswith("Server ")]
+    server_fields = [f for f in embed.fields if "Server " in f.name]
     for field in server_fields:
         assert "Ratholes" in field.value, f"missing on {field.name}"
         assert "Players:" in field.value, f"players missing on {field.name}"
 
-    first = next(f for f in embed.fields if f.name == f"Server {SERVERS[0]}")
+    first = next(f for f in embed.fields if f"Server {SERVERS[0]}" in f.name)
     assert "Ratholes: 2" in first.value
-    second = next(f for f in embed.fields if f.name == f"Server {SERVERS[1]}")
+    second = next(f for f in embed.fields if f"Server {SERVERS[1]}" in f.name)
     assert "Ratholes: 1" in second.value
 
     assert "Ratholes:** 3" in embed.description or "Ratholes: 3" in embed.description
