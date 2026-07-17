@@ -60,11 +60,32 @@ async def test_server_status_embed_ratholes_zero_when_none():
     btn = ServerButton(server="2491")
     interaction = _fake_interaction()
 
+    async def fake_get(url, params=None):
+        if url == API_SERVER_SUMMARY:
+            return {}  # dict but empty — backend still reachable
+        return []
+
     with patch("cogs.dashboard.api_client") as fake_client:
-        fake_client.get = AsyncMock(return_value=[])
+        fake_client.get = AsyncMock(side_effect=fake_get)
         await btn.callback(interaction)
 
     kwargs = interaction.edit_original_response.call_args.kwargs
     embed = kwargs["embed"]
     ratholes_field = next(f for f in embed.fields if f.name == "Ratholes")
     assert "0" in ratholes_field.value
+
+
+@pytest.mark.asyncio
+async def test_server_status_shows_backend_down_message_when_all_calls_fail():
+    """Regression: when both API calls return None (backend timing out),
+    show a friendly warning instead of a card full of zeros."""
+    btn = ServerButton(server="2491")
+    interaction = _fake_interaction()
+
+    with patch("cogs.dashboard.api_client") as fake_client:
+        fake_client.get = AsyncMock(return_value=None)
+        await btn.callback(interaction)
+
+    kwargs = interaction.edit_original_response.call_args.kwargs
+    assert kwargs.get("embed") is None
+    assert "unreachable" in kwargs.get("content", "").lower()

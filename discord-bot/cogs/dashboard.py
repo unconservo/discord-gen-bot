@@ -77,6 +77,23 @@ class ServerButton(discord.ui.Button):
         ratholes_data = await api_client.get(API_RATHOLES, {"server": self.server})
         rathole_count = len(ratholes_data) if isinstance(ratholes_data, list) else 0
 
+        # If BOTH calls came back empty, the backend is unreachable — bail
+        # with a friendly error instead of showing a card full of zeros.
+        backend_down = not summary and not isinstance(ratholes_data, list)
+        if backend_down:
+            try:
+                await interaction.edit_original_response(
+                    content=(
+                        f":warning: Backend API is unreachable "
+                        f"(t-doc.co.za timed out). Try again in a moment."
+                    ),
+                    embed=None,
+                    view=ServerMenuView(self.server),
+                )
+            except discord.NotFound:
+                pass  # interaction already expired — nothing we can do
+            return
+
         embed = discord.Embed(
             title=f"Server {self.server} Status", color=0x00FF99
         )
@@ -105,9 +122,18 @@ class ServerButton(discord.ui.Button):
             value=f"Locations: {rathole_count}",
             inline=False,
         )
-        await interaction.edit_original_response(
-            content=None, embed=embed, view=ServerMenuView(self.server)
-        )
+        try:
+            await interaction.edit_original_response(
+                content=None, embed=embed, view=ServerMenuView(self.server)
+            )
+        except discord.NotFound:
+            # Interaction token expired (backend was slow → 15-min token
+            # already gone). Nothing else we can do here.
+            log.info(
+                "ServerButton edit failed — interaction token expired "
+                "for server %s.",
+                self.server,
+            )
 
 
 class ServerSelectionView(discord.ui.View):

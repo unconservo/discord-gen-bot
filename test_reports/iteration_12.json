@@ -1,0 +1,14 @@
+{
+  "summary": "Ran pytest at /app/discord-bot/tests/ — all 61 tests passed including the new backend-down regression tests in test_dashboard.py.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/discord-bot/tests/test_dashboard.py"],
+  "action_items": [],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "100% (61/61)", "frontend": "N/A"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Discord bot only. Run `cd /app/discord-bot && python -m pytest tests/ -v`. 61 tests currently pass. api_client mocked in tests via unittest.mock. Three key dashboard tests verified: backend-down warning path, ratholes count happy path, and zero-ratholes edge case."
+}
