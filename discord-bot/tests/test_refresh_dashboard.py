@@ -13,6 +13,53 @@ from cogs import generators
 
 
 @pytest.mark.asyncio
+async def test_refresh_dashboard_stats_channel_has_no_view():
+    """Regression: messages in DASHBOARD_CHANNEL_ID are stats-only, no buttons."""
+    fake_msg = MagicMock()
+    fake_msg.edit = AsyncMock()
+
+    with patch(
+        "state.state.all_dashboards",
+        new=AsyncMock(return_value={9999: fake_msg}),
+    ), patch(
+        "cogs.stats.build_stats_embed",
+        new=AsyncMock(return_value=discord.Embed(title="OAO Servers Snapshot")),
+    ), patch(
+        "state.state.unregister_dashboard", new=AsyncMock(),
+    ), patch(
+        "config.DASHBOARD_CHANNEL_ID", 9999
+    ):
+        await generators.refresh_dashboard(bot=MagicMock())
+
+    fake_msg.edit.assert_awaited_once()
+    kwargs = fake_msg.edit.call_args.kwargs
+    assert kwargs["view"] is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_dashboard_other_channel_keeps_buttons():
+    """Regression: dashboards in any other channel keep the server selector."""
+    fake_msg = MagicMock()
+    fake_msg.edit = AsyncMock()
+
+    with patch(
+        "state.state.all_dashboards",
+        new=AsyncMock(return_value={12345: fake_msg}),
+    ), patch(
+        "cogs.stats.build_stats_embed",
+        new=AsyncMock(return_value=discord.Embed(title="OAO Servers Snapshot")),
+    ), patch(
+        "state.state.unregister_dashboard", new=AsyncMock(),
+    ), patch(
+        "config.DASHBOARD_CHANNEL_ID", 9999  # different from 12345
+    ):
+        await generators.refresh_dashboard(bot=MagicMock())
+
+    kwargs = fake_msg.edit.call_args.kwargs
+    assert kwargs["view"] is not None
+
+
+@pytest.mark.asyncio
 async def test_refresh_dashboard_uses_stats_embed_not_generator_list():
     fake_message = MagicMock()
     fake_message.edit = AsyncMock()
