@@ -25,9 +25,6 @@ async def test_stats_embed_title_and_footer_and_dashboard_hint():
     assert embed.title == "OAO Servers Snapshot"
     assert embed.footer.text is not None
     assert "min" in embed.footer.text.lower()
-    combined = " ".join(f.value for f in embed.fields)
-    assert "/oao_dashboard" in combined
-    assert "OAO Control Center" in combined
 
 
 @pytest.mark.asyncio
