@@ -37,26 +37,29 @@ async def test_refresh_dashboard_stats_channel_has_no_view():
 
 
 @pytest.mark.asyncio
-async def test_refresh_dashboard_other_channel_keeps_buttons():
-    """Regression: dashboards in any other channel keep the server selector."""
-    fake_msg = MagicMock()
-    fake_msg.edit = AsyncMock()
+async def test_refresh_dashboard_skips_non_stats_channels():
+    """Regression: /oao_dashboard messages (in a channel != DASHBOARD_CHANNEL_ID)
+    must NOT be touched by auto_refresh — leaves users' navigation intact."""
+    stats_msg = MagicMock()
+    stats_msg.edit = AsyncMock()
+    other_msg = MagicMock()
+    other_msg.edit = AsyncMock()
 
     with patch(
         "state.state.all_dashboards",
-        new=AsyncMock(return_value={12345: fake_msg}),
+        new=AsyncMock(return_value={9999: stats_msg, 12345: other_msg}),
     ), patch(
         "cogs.stats.build_stats_embed",
         new=AsyncMock(return_value=discord.Embed(title="OAO Servers Snapshot")),
     ), patch(
         "state.state.unregister_dashboard", new=AsyncMock(),
     ), patch(
-        "config.DASHBOARD_CHANNEL_ID", 9999  # different from 12345
+        "config.DASHBOARD_CHANNEL_ID", 9999
     ):
         await generators.refresh_dashboard(bot=MagicMock())
 
-    kwargs = fake_msg.edit.call_args.kwargs
-    assert kwargs["view"] is not None
+    stats_msg.edit.assert_awaited_once()
+    other_msg.edit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
