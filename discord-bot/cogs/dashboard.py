@@ -149,8 +149,13 @@ class ServerMenuView(discord.ui.View):
         self.server = server
         self.add_item(GeneratorsMenuButton(server))
         self.add_item(DinoFeedMenuButton(server))
-        from cogs.tp_check import TPCheckMenuButton  # avoid circular import
-        self.add_item(TPCheckMenuButton(server))
+        try:
+            from cogs.tp_check import TPCheckMenuButton  # avoid circular import
+            self.add_item(TPCheckMenuButton(server))
+        except ImportError as e:
+            log.warning(
+                "TPCheckMenuButton unavailable — cogs/tp_check.py not deployed? %s", e,
+            )
         self.add_item(RatholeMenuButton(server))
         self.add_item(SpamMenuButton(server))
         self.add_item(HomeButton())

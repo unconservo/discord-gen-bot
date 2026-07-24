@@ -1,0 +1,14 @@
+{
+  "summary": "Ran pytest at /app/discord-bot/tests/. All 71 tests passed (0.27s). Both new regression tests in test_server_menu_view.py (test_server_menu_view_includes_tp_check_button, test_server_menu_view_no_players_online_button) pass, and all 69 previously passing tests still pass.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/discord-bot/tests/test_server_menu_view.py"],
+  "action_items": [],
+  "critical_code_review_comments": ["Defensive try/except ImportError in ServerMenuView.__init__ is a reasonable safeguard, but note it only masks a deployment issue (missing cogs/tp_check.py). The warning log is good; consider adding a healthcheck/startup log summarizing loaded cogs so missing modules surface at boot rather than at first menu render."],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "N/A"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Discord bot tests live at /app/discord-bot/tests/. Run with `cd /app/discord-bot && python -m pytest tests/ -v`. Currently 71 tests, all green."
+}
