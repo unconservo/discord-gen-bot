@@ -326,3 +326,114 @@ Ratholes button on the server menu.
 
 Images now live under your own domain (`t-doc.co.za/discord/ratholes/`),
 so they never expire the way Discord CDN URLs can. No maintenance needed.
+
+
+---
+
+# TP Check (new)
+
+Per-server named teleport points with a category and description, plus a
+loose text search from the bot.
+
+## Schema
+
+```sql
+CREATE TABLE IF NOT EXISTS tp_check (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    server VARCHAR(32) NOT NULL,
+    tp_name VARCHAR(100) NOT NULL,
+    category VARCHAR(64) NOT NULL DEFAULT '',
+    description TEXT,
+    created_by VARCHAR(64) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_server_tp (server, tp_name)
+);
+```
+
+## `/discord/tp_check.php` — list
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$server = mysqli_real_escape_string($conn, $_GET['server'] ?? '');
+$result = $conn->query("
+    SELECT id, server, tp_name, category, description, created_by, created_at
+    FROM tp_check
+    WHERE server = '$server'
+    ORDER BY category ASC, tp_name ASC
+");
+$out = [];
+while ($row = $result->fetch_assoc()) { $out[] = $row; }
+echo json_encode($out);
+?>
+```
+
+## `/discord/add_tp_check.php`
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$server      = mysqli_real_escape_string($conn, $_GET['server']      ?? '');
+$name        = mysqli_real_escape_string($conn, $_GET['tp_name']     ?? '');
+$category    = mysqli_real_escape_string($conn, $_GET['category']    ?? '');
+$description = mysqli_real_escape_string($conn, $_GET['description'] ?? '');
+$created_by  = mysqli_real_escape_string($conn, $_GET['created_by']  ?? '');
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or tp_name']); exit;
+}
+$conn->query("
+    INSERT INTO tp_check (server, tp_name, category, description, created_by)
+    VALUES ('$server', '$name', '$category', '$description', '$created_by')
+    ON DUPLICATE KEY UPDATE
+        category    = '$category',
+        description = '$description',
+        updated_at  = CURRENT_TIMESTAMP
+");
+echo json_encode(['ok' => true]);
+?>
+```
+
+## `/discord/update_tp_check.php`
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$server = mysqli_real_escape_string($conn, $_GET['server']  ?? '');
+$name   = mysqli_real_escape_string($conn, $_GET['tp_name'] ?? '');
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or tp_name']); exit;
+}
+$sets = [];
+foreach (['category', 'description'] as $field) {
+    if (array_key_exists($field, $_GET)) {
+        $v = mysqli_real_escape_string($conn, $_GET[$field]);
+        $sets[] = "$field = '$v'";
+    }
+}
+if (empty($sets)) { echo json_encode(['ok' => true, 'noop' => true]); exit; }
+$sql = "UPDATE tp_check SET " . implode(', ', $sets) .
+       " WHERE server = '$server' AND tp_name = '$name'";
+$conn->query($sql);
+echo json_encode(['ok' => true]);
+?>
+```
+
+## `/discord/delete_tp_check.php`
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$server = mysqli_real_escape_string($conn, $_GET['server']  ?? '');
+$name   = mysqli_real_escape_string($conn, $_GET['tp_name'] ?? '');
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or tp_name']); exit;
+}
+$conn->query("DELETE FROM tp_check WHERE server = '$server' AND tp_name = '$name'");
+echo json_encode(['ok' => true]);
+?>
+```

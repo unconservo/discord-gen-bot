@@ -149,10 +149,10 @@ class ServerMenuView(discord.ui.View):
         self.server = server
         self.add_item(GeneratorsMenuButton(server))
         self.add_item(DinoFeedMenuButton(server))
-        self.add_item(SpamMenuButton(server))
+        from cogs.tp_check import TPCheckMenuButton  # avoid circular import
+        self.add_item(TPCheckMenuButton(server))
         self.add_item(RatholeMenuButton(server))
-        from cogs.players import PlayersButton  # avoid circular import at import time
-        self.add_item(PlayersButton(server))
+        self.add_item(SpamMenuButton(server))
         self.add_item(HomeButton())
 
 

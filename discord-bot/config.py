@@ -56,6 +56,12 @@ API_RATHOLES: str = f"{API_BASE}/ratholes.php"
 API_ADD_RATHOLE: str = f"{API_BASE}/add_rathole.php"
 API_UPDATE_RATHOLE: str = f"{API_BASE}/update_rathole.php"
 API_DELETE_RATHOLE: str = f"{API_BASE}/delete_rathole.php"
+
+# TP Check endpoints (per-server named teleport locations w/ category + description).
+API_TP_CHECK: str = f"{API_BASE}/tp_check.php"
+API_ADD_TP_CHECK: str = f"{API_BASE}/add_tp_check.php"
+API_UPDATE_TP_CHECK: str = f"{API_BASE}/update_tp_check.php"
+API_DELETE_TP_CHECK: str = f"{API_BASE}/delete_tp_check.php"
 API_UPLOAD_RATHOLE_IMAGE: str = f"{API_BASE}/upload_rathole_image.php"
 
 API_SERVER_SUMMARY: str = f"{API_BASE}/server_summary.php"
