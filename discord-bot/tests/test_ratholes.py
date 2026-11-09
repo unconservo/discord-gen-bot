@@ -15,13 +15,13 @@ from cogs.ratholes import AddRatholeModal, EditRatholeModal, _rathole_embed
 # Modal schema
 # ---------------------------------------------------------------------------
 def test_add_modal_has_lat_lon_fields():
-    m = AddRatholeModal(server="2491")
-    labels = [c.label for c in m.children]
+    m = AddRatholeModal(server="2491", zone_names=["North", "South"])
+    labels = [getattr(c, "label", None) for c in m.children]
     assert "Rathole Name" in labels
     assert "Description" in labels
     assert "Latitude" in labels
     assert "Longitude" in labels
-    assert len(m.children) == 4
+    assert len(m.children) == 5  # + zone dropdown
 
 
 def test_edit_modal_has_lat_lon_fields():
@@ -31,14 +31,14 @@ def test_edit_modal_has_lat_lon_fields():
         "lat": "45.6",
         "lon": "72.1",
     }
-    m = EditRatholeModal(server="2491", row=row)
-    labels = [c.label for c in m.children]
+    m = EditRatholeModal(server="2491", row=row, zone_names=["North", "South"])
+    labels = [getattr(c, "label", None) for c in m.children]
     assert "Description" in labels
     assert "Latitude" in labels
     assert "Longitude" in labels
     # Pre-fill values from the existing row.
-    lat_field = next(c for c in m.children if c.label == "Latitude")
-    lon_field = next(c for c in m.children if c.label == "Longitude")
+    lat_field = next(c for c in m.children if getattr(c, "label", None) == "Latitude")
+    lon_field = next(c for c in m.children if getattr(c, "label", None) == "Longitude")
     assert lat_field.default == "45.6"
     assert lon_field.default == "72.1"
 
@@ -58,17 +58,18 @@ def _fake_interaction():
 
 
 def _set_text_input(modal, label, value):
-    field = next(c for c in modal.children if c.label == label)
+    field = next(c for c in modal.children if getattr(c, "label", None) == label)
     field._value = value  # discord.py TextInput reads .value from ._value
 
 
 @pytest.mark.asyncio
 async def test_add_submit_sends_lat_lon_to_api():
-    modal = AddRatholeModal(server="2491")
+    modal = AddRatholeModal(server="2491", zone_names=["North", "South"])
     _set_text_input(modal, "Rathole Name", "Cave-A")
     _set_text_input(modal, "Description", "west wall")
     _set_text_input(modal, "Latitude", "45.6")
     _set_text_input(modal, "Longitude", "72.1")
+    modal.zone._values = ["South"]
 
     with patch("cogs.ratholes.api_client") as fake_client, patch(
         "cogs.ratholes._wait_for_image_and_upload", new=AsyncMock()
@@ -82,6 +83,7 @@ async def test_add_submit_sends_lat_lon_to_api():
         assert params["lat"] == "45.6"
         assert params["lon"] == "72.1"
         assert params["rathole_name"] == "Cave-A"
+        assert params["zone"] == "South"
 
 
 @pytest.mark.asyncio
@@ -92,7 +94,7 @@ async def test_edit_submit_sends_lat_lon_to_api():
         "lat": "10",
         "lon": "20",
     }
-    modal = EditRatholeModal(server="2491", row=row)
+    modal = EditRatholeModal(server="2491", row=row, zone_names=["North", "South"])
     _set_text_input(modal, "Description", "new desc")
     _set_text_input(modal, "Latitude", "11.1")
     _set_text_input(modal, "Longitude", "22.2")

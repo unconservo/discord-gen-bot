@@ -11,6 +11,7 @@ import discord
 from discord.ext import commands
 
 from api_client import api_client
+from cogs import zones
 from config import (
     API_ADD_DINO_FEED,
     API_DELETE_DINO_FEED,
@@ -25,15 +26,21 @@ from config import (
 class AddDinoFeedModal(discord.ui.Modal, title="Add Defense Dino Feed TP"):
     tp_name = discord.ui.TextInput(label="TP Name", required=True, max_length=255)
 
-    def __init__(self, server: str) -> None:
+    def __init__(self, server: str, zone_names: List[str]) -> None:
         super().__init__()
         self.server = server
+        self.zone = zones.zone_select(zone_names)
+        self.add_item(zones.zone_label(self.zone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         await api_client.get(
             API_ADD_DINO_FEED,
-            {"server": self.server, "tp_name": self.tp_name.value},
+            {
+                "server": self.server,
+                "tp_name": self.tp_name.value,
+                "zone": zones.selected(self.zone),
+            },
         )
         await interaction.followup.send("TP Added", ephemeral=True)
 
@@ -41,16 +48,22 @@ class AddDinoFeedModal(discord.ui.Modal, title="Add Defense Dino Feed TP"):
 class EditDinoFeedModal(discord.ui.Modal, title="Edit Defense Dino Feed TP"):
     tp_name = discord.ui.TextInput(label="TP Name", required=True, max_length=255)
 
-    def __init__(self, tp_id: int, current_name: str) -> None:
+    def __init__(self, tp_id: int, row: dict, zone_names: List[str]) -> None:
         super().__init__()
         self.tp_id = tp_id
-        self.tp_name.default = current_name
+        self.tp_name.default = row["tp_name"]
+        self.zone = zones.zone_select(zone_names, row.get("zone"))
+        self.add_item(zones.zone_label(self.zone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         await api_client.get(
             API_UPDATE_DINO_FEED,
-            {"id": self.tp_id, "tp_name": self.tp_name.value},
+            {
+                "id": self.tp_id,
+                "tp_name": self.tp_name.value,
+                "zone": zones.selected(self.zone),
+            },
         )
         await interaction.followup.send("TP Updated", ephemeral=True)
 
@@ -83,8 +96,9 @@ class DeleteDinoFeedSelectView(discord.ui.View):
 
 
 class EditDinoFeedSelect(discord.ui.Select):
-    def __init__(self, data: List[dict]) -> None:
+    def __init__(self, data: List[dict], zone_names: List[str]) -> None:
         self.records = data
+        self.zone_names = zone_names
         options = [
             discord.SelectOption(label=row["tp_name"][:100], value=str(row["id"]))
             for row in data[:25]
@@ -94,13 +108,13 @@ class EditDinoFeedSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         tp_id = int(self.values[0])
         row = next(r for r in self.records if int(r["id"]) == tp_id)
-        await interaction.response.send_modal(EditDinoFeedModal(tp_id, row["tp_name"]))
+        await interaction.response.send_modal(EditDinoFeedModal(tp_id, row, self.zone_names))
 
 
 class EditDinoFeedSelectView(discord.ui.View):
-    def __init__(self, data: List[dict]) -> None:
+    def __init__(self, data: List[dict], zone_names: List[str]) -> None:
         super().__init__(timeout=120)
-        self.add_item(EditDinoFeedSelect(data))
+        self.add_item(EditDinoFeedSelect(data, zone_names))
 
 
 # =========================================================================
@@ -112,7 +126,10 @@ class AddDinoFeedButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(AddDinoFeedModal(self.server))
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
+        await interaction.response.send_modal(AddDinoFeedModal(self.server, names))
 
 
 class EditDinoFeedButton(discord.ui.Button):
@@ -121,6 +138,9 @@ class EditDinoFeedButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
         data = await api_client.get(API_DINO_FEED, {"server": self.server})
         if not data:
             await interaction.response.send_message(
@@ -129,7 +149,7 @@ class EditDinoFeedButton(discord.ui.Button):
             return
         await interaction.response.send_message(
             "Select TP to edit",
-            view=EditDinoFeedSelectView(data),
+            view=EditDinoFeedSelectView(data, names),
             ephemeral=True,
         )
 
@@ -176,7 +196,9 @@ def _build_dino_embed(server: str, data: list) -> discord.Embed:
         embed.description = "No Defense Dino Feed TPs configured."
     else:
         for row in data[:25]:
-            embed.add_field(name=row["tp_name"], value="Active", inline=False)
+            embed.add_field(
+                name=row["tp_name"], value=f"Zone: {row.get('zone') or '—'}", inline=False
+            )
     return embed
 
 

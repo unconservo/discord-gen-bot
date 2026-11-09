@@ -14,6 +14,8 @@ from cogs.dinos import DinoFeedMenuButton
 from cogs.generators import GeneratorsMenuButton, refresh_dashboard
 from cogs.ratholes import RatholeMenuButton
 from cogs.spam_zones import SpamMenuButton
+from cogs import zones
+from cogs.zones import ZonesMenuButton
 from state import state
 
 log = logging.getLogger(__name__)
@@ -147,6 +149,7 @@ class ServerMenuView(discord.ui.View):
     def __init__(self, server: str) -> None:
         super().__init__(timeout=None)
         self.server = server
+        zones.warm(server)
         self.add_item(GeneratorsMenuButton(server))
         self.add_item(DinoFeedMenuButton(server))
         try:
@@ -158,6 +161,7 @@ class ServerMenuView(discord.ui.View):
             )
         self.add_item(RatholeMenuButton(server))
         self.add_item(SpamMenuButton(server))
+        self.add_item(ZonesMenuButton(server))
         self.add_item(HomeButton())
 
 

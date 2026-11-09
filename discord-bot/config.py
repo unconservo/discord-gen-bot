@@ -64,6 +64,12 @@ API_UPDATE_TP_CHECK: str = f"{API_BASE}/update_tp_check.php"
 API_DELETE_TP_CHECK: str = f"{API_BASE}/delete_tp_check.php"
 API_UPLOAD_RATHOLE_IMAGE: str = f"{API_BASE}/upload_rathole_image.php"
 
+# Zones (per-server list used by every zone dropdown).
+API_ZONES: str = f"{API_BASE}/zones.php"
+API_ADD_ZONE: str = f"{API_BASE}/add_zone.php"
+API_UPDATE_ZONE: str = f"{API_BASE}/update_zone.php"
+API_DELETE_ZONE: str = f"{API_BASE}/delete_zone.php"
+
 API_SERVER_SUMMARY: str = f"{API_BASE}/server_summary.php"
 
 # =========================================================================

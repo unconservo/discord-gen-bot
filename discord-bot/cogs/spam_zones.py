@@ -12,6 +12,7 @@ import discord
 from discord.ext import commands
 
 from api_client import api_client
+from cogs import zones
 from config import (
     API_ADD_SPAM_ZONE,
     API_DELETE_SPAM_ZONE,
@@ -28,16 +29,17 @@ log = logging.getLogger(__name__)
 # MODALS
 # =========================================================================
 class AddZoneModal(discord.ui.Modal, title="Add Spam Zone"):
-    zone_name = discord.ui.TextInput(label="Zone Name")
     description = discord.ui.TextInput(
         label="Spam Description",
         style=discord.TextStyle.paragraph,
         required=False,
     )
 
-    def __init__(self, server: str) -> None:
+    def __init__(self, server: str, zone_names: List[str]) -> None:
         super().__init__()
         self.server = server
+        self.zone = zones.zone_select(zone_names)
+        self.add_item(zones.zone_label(self.zone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
@@ -45,7 +47,7 @@ class AddZoneModal(discord.ui.Modal, title="Add Spam Zone"):
             API_ADD_SPAM_ZONE,
             {
                 "server": self.server,
-                "zone_name": self.zone_name.value,
+                "zone_name": zones.selected(self.zone),
                 "description": self.description.value,
             },
         )
@@ -53,17 +55,23 @@ class AddZoneModal(discord.ui.Modal, title="Add Spam Zone"):
 
 
 class EditZoneModal(discord.ui.Modal, title="Edit Spam Zone"):
-    zone_name = discord.ui.TextInput(label="Zone Name")
     description = discord.ui.TextInput(
         label="Spam Description",
         style=discord.TextStyle.paragraph,
         required=False,
     )
 
-    def __init__(self, zone_id: int, current_name: str, current_description: str) -> None:
+    def __init__(
+        self,
+        zone_id: int,
+        current_name: str,
+        current_description: str,
+        zone_names: List[str],
+    ) -> None:
         super().__init__()
         self.zone_id = zone_id
-        self.zone_name.default = current_name
+        self.zone = zones.zone_select(zone_names, current_name)
+        self.add_item(zones.zone_label(self.zone))
         self.description.default = current_description or ""
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
@@ -72,7 +80,7 @@ class EditZoneModal(discord.ui.Modal, title="Edit Spam Zone"):
             API_UPDATE_SPAM_ZONE,
             {
                 "id": self.zone_id,
-                "zone_name": self.zone_name.value,
+                "zone_name": zones.selected(self.zone),
                 "description": self.description.value,
             },
         )
@@ -125,8 +133,9 @@ class DeleteZoneSelectView(discord.ui.View):
 
 
 class EditZoneSelect(discord.ui.Select):
-    def __init__(self, data: List[dict]) -> None:
+    def __init__(self, data: List[dict], zone_names: List[str]) -> None:
         self.records = data
+        self.zone_names = zone_names
         options = [
             discord.SelectOption(label=row["zone_name"][:100], value=str(row["id"]))
             for row in data[:25]
@@ -137,14 +146,14 @@ class EditZoneSelect(discord.ui.Select):
         zone_id = int(self.values[0])
         row = next(r for r in self.records if int(r["id"]) == zone_id)
         await interaction.response.send_modal(
-            EditZoneModal(zone_id, row["zone_name"], row["description"])
+            EditZoneModal(zone_id, row["zone_name"], row["description"], self.zone_names)
         )
 
 
 class EditZoneSelectView(discord.ui.View):
-    def __init__(self, data: List[dict]) -> None:
+    def __init__(self, data: List[dict], zone_names: List[str]) -> None:
         super().__init__(timeout=120)
-        self.add_item(EditZoneSelect(data))
+        self.add_item(EditZoneSelect(data, zone_names))
 
 
 # =========================================================================
@@ -152,31 +161,37 @@ class EditZoneSelectView(discord.ui.View):
 # =========================================================================
 class AddZoneButton(discord.ui.Button):
     def __init__(self, server: str) -> None:
-        super().__init__(label="Add Zone", style=discord.ButtonStyle.success)
+        super().__init__(label="Add Spam Zone", style=discord.ButtonStyle.success)
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(AddZoneModal(self.server))
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
+        await interaction.response.send_modal(AddZoneModal(self.server, names))
 
 
 class EditZoneButton(discord.ui.Button):
     def __init__(self, server: str) -> None:
-        super().__init__(label="Edit Zone", style=discord.ButtonStyle.primary)
+        super().__init__(label="Edit Spam Zone", style=discord.ButtonStyle.primary)
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
         data = await api_client.get(API_SPAM_ZONES, {"server": self.server})
         if not data:
             await interaction.response.send_message("No zones found", ephemeral=True)
             return
         await interaction.response.send_message(
-            "Select zone to edit", view=EditZoneSelectView(data), ephemeral=True
+            "Select zone to edit", view=EditZoneSelectView(data, names), ephemeral=True
         )
 
 
 class DeleteZoneButton(discord.ui.Button):
     def __init__(self, server: str) -> None:
-        super().__init__(label="Delete Zone", style=discord.ButtonStyle.danger)
+        super().__init__(label="Delete Spam Zone", style=discord.ButtonStyle.danger)
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:

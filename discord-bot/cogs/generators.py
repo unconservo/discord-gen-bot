@@ -22,6 +22,7 @@ import discord
 from discord.ext import commands
 
 from api_client import api_client
+from cogs import zones
 from config import (
     API_ADD,
     API_CLEAR_ALL,
@@ -32,6 +33,7 @@ from config import (
     CRITICAL_DAYS,
     LOW_DAYS,
     PER_PAGE,
+    SERVERS,
 )
 from state import state
 from utils import effective_days, format_time, now_utc
@@ -186,11 +188,22 @@ async def refresh_dashboard(bot: Optional[commands.Bot] = None) -> None:
 # =========================================================================
 # ACTION MODALS
 # =========================================================================
+def _server_of(data: List[dict], name: str) -> Optional[str]:
+    return next(
+        (str(g.get("server")) for g in data or [] if g.get("name") == name and g.get("server")),
+        None,
+    )
+
+
 class AddModal(discord.ui.Modal, title="Add Generator"):
     name = discord.ui.TextInput(label="Name")
     days = discord.ui.TextInput(label="Days")
-    server = discord.ui.TextInput(label="Server")
-    subzone = discord.ui.TextInput(label="Subzone")
+
+    def __init__(self, server: str, zone_names: List[str]) -> None:
+        super().__init__()
+        self.server = server
+        self.subzone = zones.zone_select(zone_names)
+        self.add_item(zones.zone_label(self.subzone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
@@ -205,15 +218,15 @@ class AddModal(discord.ui.Modal, title="Add Generator"):
             {
                 "name": self.name.value,
                 "days": val,
-                "server": self.server.value,
-                "subzone": self.subzone.value,
+                "server": self.server,
+                "subzone": zones.selected(self.subzone),
             },
         )
 
         logger = getattr(interaction.client, "log_action", None)
         if logger:
             await logger(
-                interaction.user, "ADD", self.name.value, self.server.value, f"{val:.1f}d"
+                interaction.user, "ADD", self.name.value, self.server, f"{val:.1f}d"
             )
 
         await interaction.followup.send("Generator added", ephemeral=True)
@@ -268,20 +281,17 @@ class RefuelModal(discord.ui.Modal, title="Refuel Generator"):
 
 
 class SubzoneModal(discord.ui.Modal, title="Update Subzone"):
-    subzone = discord.ui.TextInput(label="Subzone", required=True, max_length=100)
-
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, zone_names: List[str], current: Optional[str] = None) -> None:
         super().__init__()
         self.name = name
+        self.subzone = zones.zone_select(zone_names, current)
+        self.add_item(zones.zone_label(self.subzone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
-        await api_client.get(
-            API_UPDATE, {"name": self.name, "subzone": self.subzone.value}
-        )
-        await interaction.followup.send(
-            f"Subzone updated to: {self.subzone.value}", ephemeral=True
-        )
+        value = zones.selected(self.subzone)
+        await api_client.get(API_UPDATE, {"name": self.name, "subzone": value})
+        await interaction.followup.send(f"Subzone updated to: {value}", ephemeral=True)
         await refresh_dashboard(interaction.client)
 
 
@@ -342,9 +352,10 @@ class ConfirmDelete(discord.ui.View):
 # ACTION VIEW (per generator)
 # =========================================================================
 class ActionView(discord.ui.View):
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, server: Optional[str] = None) -> None:
         super().__init__()
         self.name = name
+        self.server = server
 
     @discord.ui.button(label="Refuel", style=discord.ButtonStyle.success)
     async def refuel(
@@ -356,7 +367,15 @@ class ActionView(discord.ui.View):
     async def subzone(
         self, interaction: discord.Interaction, button: discord.ui.Button
     ) -> None:
-        await interaction.response.send_modal(SubzoneModal(self.name))
+        if not self.server:
+            await interaction.response.send_message(
+                "Couldn't tell which server this generator is on.", ephemeral=True
+            )
+            return
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
+        await interaction.response.send_modal(SubzoneModal(self.name, names))
 
     @discord.ui.button(label="Rename", style=discord.ButtonStyle.secondary)
     async def rename(
@@ -415,7 +434,9 @@ class JumpButton(discord.ui.Button):
             view=MainView(data, page, "dashboard", view.server_filter),
         )
         await interaction.followup.send(
-            f"{self.gen_name}", view=ActionView(self.gen_name), ephemeral=True
+            f"{self.gen_name}",
+            view=ActionView(self.gen_name, _server_of(data, self.gen_name)),
+            ephemeral=True,
         )
 
 
@@ -456,7 +477,7 @@ class SearchResultSelect(discord.ui.Select):
             view=MainView(data, page, "dashboard", self.server_filter),
         )
         await interaction.followup.send(
-            f"{gen_name}", view=ActionView(gen_name), ephemeral=True
+            f"{gen_name}", view=ActionView(gen_name, _server_of(data, gen_name)), ephemeral=True
         )
 
 
@@ -622,8 +643,9 @@ class GeneratorSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
+        data = getattr(self.view, "data", [])
         await interaction.response.send_message(
-            f"{name}", view=ActionView(name), ephemeral=True
+            f"{name}", view=ActionView(name, _server_of(data, name)), ephemeral=True
         )
 
 
@@ -638,7 +660,7 @@ class SearchSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
         await interaction.response.send_message(
-            f"{name}", view=ActionView(name), ephemeral=True
+            f"{name}", view=ActionView(name, _server_of(self.data, name)), ephemeral=True
         )
 
 
@@ -756,12 +778,42 @@ class ShowAllButton(discord.ui.Button):
             await interaction.followup.send(chunk, ephemeral=True)
 
 
-class AddButton(discord.ui.Button):
+async def _open_add_modal(interaction: discord.Interaction, server: str) -> None:
+    names = await zones.require_zone_names(interaction, server)
+    if names is None:
+        return
+    await interaction.response.send_modal(AddModal(server, names))
+
+
+class AddServerSelect(discord.ui.Select):
     def __init__(self) -> None:
-        super().__init__(label="Add")
+        super().__init__(
+            placeholder="Which server is the generator on?",
+            options=[discord.SelectOption(label=s, value=s) for s in SERVERS],
+        )
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(AddModal())
+        await _open_add_modal(interaction, self.values[0])
+
+
+class AddServerSelectView(discord.ui.View):
+    def __init__(self) -> None:
+        super().__init__(timeout=120)
+        self.add_item(AddServerSelect())
+
+
+class AddButton(discord.ui.Button):
+    def __init__(self, server: Optional[str] = None) -> None:
+        super().__init__(label="Add")
+        self.server = server
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if self.server:
+            await _open_add_modal(interaction, self.server)
+            return
+        await interaction.response.send_message(
+            "Pick a server first", view=AddServerSelectView(), ephemeral=True
+        )
 
 
 class UndoButton(discord.ui.Button):
@@ -987,7 +1039,7 @@ class MainView(discord.ui.View):
             self.add_item(ShowAllButton())
 
         elif tab == "tools":
-            self.add_item(AddButton())
+            self.add_item(AddButton(server_filter))
             self.add_item(UndoButton())
             self.add_item(BackupButton())
             self.add_item(CSVButton())

@@ -25,6 +25,7 @@ import discord
 from discord.ext import commands
 
 from api_client import api_client
+from cogs import zones
 from config import (
     API_ADD_RATHOLE,
     API_DELETE_RATHOLE,
@@ -94,6 +95,7 @@ def _rathole_embed(row: dict, index: int, total: int, server: str) -> discord.Em
     lon = row.get("lon")
     lat_display = "—" if lat in (None, "") else str(lat)
     lon_display = "—" if lon in (None, "") else str(lon)
+    embed.add_field(name="Zone", value=row.get("zone") or "—", inline=False)
     embed.add_field(
         name="Coordinates",
         value=f"Lat: **{lat_display}**   Lon: **{lon_display}**",
@@ -203,9 +205,11 @@ class AddRatholeModal(discord.ui.Modal, title="Add Rathole"):
         placeholder="e.g. 72.1",
     )
 
-    def __init__(self, server: str) -> None:
+    def __init__(self, server: str, zone_names: List[str]) -> None:
         super().__init__()
         self.server = server
+        self.zone = zones.zone_select(zone_names)
+        self.add_item(zones.zone_label(self.zone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
@@ -214,6 +218,7 @@ class AddRatholeModal(discord.ui.Modal, title="Add Rathole"):
             {
                 "server": self.server,
                 "rathole_name": self.name.value,
+                "zone": zones.selected(self.zone),
                 "description": self.description.value,
                 "lat": self.lat.value,
                 "lon": self.lon.value,
@@ -240,10 +245,12 @@ class EditRatholeModal(discord.ui.Modal, title="Edit Rathole"):
     lat = discord.ui.TextInput(label="Latitude", required=False, max_length=32)
     lon = discord.ui.TextInput(label="Longitude", required=False, max_length=32)
 
-    def __init__(self, server: str, row: dict) -> None:
+    def __init__(self, server: str, row: dict, zone_names: List[str]) -> None:
         super().__init__()
         self.server = server
         self.rathole_name = row["rathole_name"]
+        self.zone = zones.zone_select(zone_names, row.get("zone"))
+        self.add_item(zones.zone_label(self.zone))
         self.description.default = row.get("description") or ""
         self.lat.default = str(row.get("lat") or "")
         self.lon.default = str(row.get("lon") or "")
@@ -255,6 +262,7 @@ class EditRatholeModal(discord.ui.Modal, title="Edit Rathole"):
             {
                 "server": self.server,
                 "rathole_name": self.rathole_name,
+                "zone": zones.selected(self.zone),
                 "description": self.description.value,
                 "lat": self.lat.value,
                 "lon": self.lon.value,
@@ -272,9 +280,10 @@ class EditRatholeModal(discord.ui.Modal, title="Edit Rathole"):
 # SELECTS
 # =========================================================================
 class EditRatholeSelect(discord.ui.Select):
-    def __init__(self, server: str, records: List[dict]) -> None:
+    def __init__(self, server: str, records: List[dict], zone_names: List[str]) -> None:
         self.server = server
         self.records = records
+        self.zone_names = zone_names
         options = [
             discord.SelectOption(label=r["rathole_name"][:100], value=r["rathole_name"])
             for r in records[:25]
@@ -284,13 +293,13 @@ class EditRatholeSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
         row = next(r for r in self.records if r["rathole_name"] == name)
-        await interaction.response.send_modal(EditRatholeModal(self.server, row))
+        await interaction.response.send_modal(EditRatholeModal(self.server, row, self.zone_names))
 
 
 class EditRatholeSelectView(discord.ui.View):
-    def __init__(self, server: str, records: List[dict]) -> None:
+    def __init__(self, server: str, records: List[dict], zone_names: List[str]) -> None:
         super().__init__(timeout=120)
-        self.add_item(EditRatholeSelect(server, records))
+        self.add_item(EditRatholeSelect(server, records, zone_names))
 
 
 class DeleteRatholeSelect(discord.ui.Select):
@@ -356,7 +365,10 @@ class AddRatholeButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(AddRatholeModal(self.server))
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
+        await interaction.response.send_modal(AddRatholeModal(self.server, names))
 
 
 class EditRatholeButton(discord.ui.Button):
@@ -365,13 +377,16 @@ class EditRatholeButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
         records = await _fetch_ratholes(self.server)
         if not records:
             await interaction.response.send_message("No ratholes found.", ephemeral=True)
             return
         await interaction.response.send_message(
             "Select rathole to edit",
-            view=EditRatholeSelectView(self.server, records),
+            view=EditRatholeSelectView(self.server, records, names),
             ephemeral=True,
         )
 

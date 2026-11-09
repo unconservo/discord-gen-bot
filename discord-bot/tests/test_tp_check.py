@@ -63,7 +63,7 @@ def test_search_results_embed_shows_no_matches_message():
 
 
 def _set(modal, label, value):
-    field = next(c for c in modal.children if c.label == label)
+    field = next(c for c in modal.children if getattr(c, "label", None) == label)
     field._value = value
 
 
@@ -78,10 +78,11 @@ def _fake_interaction():
 
 @pytest.mark.asyncio
 async def test_add_modal_submits_all_fields_to_api():
-    modal = AddTPModal(server="2491")
+    modal = AddTPModal(server="2491", zone_names=["North", "South"])
     _set(modal, "TP Name", "North Base")
     _set(modal, "Category", "PvP")
     _set(modal, "Description", "sniper spot")
+    modal.zone._values = ["North"]
 
     with patch("cogs.tp_check.api_client") as fake:
         fake.get = AsyncMock(return_value={"ok": True})
@@ -91,15 +92,16 @@ async def test_add_modal_submits_all_fields_to_api():
         assert params["category"] == "PvP"
         assert params["description"] == "sniper spot"
         assert params["server"] == "2491"
+        assert params["zone"] == "North"
 
 
 @pytest.mark.asyncio
 async def test_edit_modal_prefills_and_submits():
     row = {"tp_name": "North Base", "category": "PvP", "description": "old"}
-    modal = EditTPModal(server="2491", row=row)
+    modal = EditTPModal(server="2491", row=row, zone_names=["North", "South"])
     # Pre-fill values
-    cat = next(c for c in modal.children if c.label == "Category")
-    desc = next(c for c in modal.children if c.label == "Description")
+    cat = next(c for c in modal.children if getattr(c, "label", None) == "Category")
+    desc = next(c for c in modal.children if getattr(c, "label", None) == "Description")
     assert cat.default == "PvP"
     assert desc.default == "old"
 

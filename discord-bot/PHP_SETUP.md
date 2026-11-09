@@ -64,7 +64,7 @@ if ($_GET['key'] != 'SUPER_SECRET_KEY') {
 $server = mysqli_real_escape_string($conn, $_GET['server'] ?? '');
 
 $result = $conn->query("
-    SELECT id, server, rathole_name, description, lat, lon,
+    SELECT id, server, rathole_name, zone, description, lat, lon,
            image_url, created_by, created_at
     FROM ratholes
     WHERE server = '$server'
@@ -92,6 +92,7 @@ if ($_GET['key'] != 'SUPER_SECRET_KEY') {
 
 $server       = mysqli_real_escape_string($conn, $_GET['server']       ?? '');
 $name         = mysqli_real_escape_string($conn, $_GET['rathole_name'] ?? '');
+$zone         = mysqli_real_escape_string($conn, $_GET['zone']         ?? '');
 $description  = mysqli_real_escape_string($conn, $_GET['description']  ?? '');
 $lat          = mysqli_real_escape_string($conn, $_GET['lat']          ?? '');
 $lon          = mysqli_real_escape_string($conn, $_GET['lon']          ?? '');
@@ -110,10 +111,11 @@ $image_expr = $image_url === ''
 
 $conn->query("
     INSERT INTO ratholes
-        (server, rathole_name, description, lat, lon, image_url, created_by)
+        (server, rathole_name, zone, description, lat, lon, image_url, created_by)
     VALUES
-        ('$server', '$name', '$description', '$lat', '$lon', '$image_url', '$created_by')
+        ('$server', '$name', '$zone', '$description', '$lat', '$lon', '$image_url', '$created_by')
     ON DUPLICATE KEY UPDATE
+        zone        = '$zone',
         description = '$description',
         lat         = '$lat',
         lon         = '$lon',
@@ -145,7 +147,7 @@ if ($server === '' || $name === '') {
 
 $sets = [];
 
-foreach (['description', 'lat', 'lon', 'image_url'] as $field) {
+foreach (['zone', 'description', 'lat', 'lon', 'image_url'] as $field) {
     if (array_key_exists($field, $_GET)) {
         $value = mysqli_real_escape_string($conn, $_GET[$field]);
         $sets[] = "$field = '$value'";
@@ -359,7 +361,7 @@ include 'db.php';
 if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
 $server = mysqli_real_escape_string($conn, $_GET['server'] ?? '');
 $result = $conn->query("
-    SELECT id, server, tp_name, category, description, created_by, created_at
+    SELECT id, server, tp_name, category, zone, description, created_by, created_at
     FROM tp_check
     WHERE server = '$server'
     ORDER BY category ASC, tp_name ASC
@@ -379,16 +381,18 @@ if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
 $server      = mysqli_real_escape_string($conn, $_GET['server']      ?? '');
 $name        = mysqli_real_escape_string($conn, $_GET['tp_name']     ?? '');
 $category    = mysqli_real_escape_string($conn, $_GET['category']    ?? '');
+$zone        = mysqli_real_escape_string($conn, $_GET['zone']        ?? '');
 $description = mysqli_real_escape_string($conn, $_GET['description'] ?? '');
 $created_by  = mysqli_real_escape_string($conn, $_GET['created_by']  ?? '');
 if ($server === '' || $name === '') {
     echo json_encode(['error' => 'missing server or tp_name']); exit;
 }
 $conn->query("
-    INSERT INTO tp_check (server, tp_name, category, description, created_by)
-    VALUES ('$server', '$name', '$category', '$description', '$created_by')
+    INSERT INTO tp_check (server, tp_name, category, zone, description, created_by)
+    VALUES ('$server', '$name', '$category', '$zone', '$description', '$created_by')
     ON DUPLICATE KEY UPDATE
         category    = '$category',
+        zone        = '$zone',
         description = '$description',
         updated_at  = CURRENT_TIMESTAMP
 ");
@@ -408,7 +412,7 @@ if ($server === '' || $name === '') {
     echo json_encode(['error' => 'missing server or tp_name']); exit;
 }
 $sets = [];
-foreach (['category', 'description'] as $field) {
+foreach (['category', 'zone', 'description'] as $field) {
     if (array_key_exists($field, $_GET)) {
         $v = mysqli_real_escape_string($conn, $_GET[$field]);
         $sets[] = "$field = '$v'";
@@ -436,4 +440,155 @@ if ($server === '' || $name === '') {
 $conn->query("DELETE FROM tp_check WHERE server = '$server' AND tp_name = '$name'");
 echo json_encode(['ok' => true]);
 ?>
+```
+
+---
+
+# Zones (new)
+
+Per-server list of zones. Every "zone" field in the bot (Generators subzone,
+Dino Feed, Spam Zones, Ratholes, TP Check) is now a dropdown filled from this
+list. Manage it from **Server menu -> Zones**.
+
+## Step 1 — SQL (run once)
+
+```sql
+CREATE TABLE IF NOT EXISTS zones (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    server     VARCHAR(32)  NOT NULL,
+    zone_name  VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_server_zone (server, zone_name)
+);
+
+-- New "zone" column on the tables that didn't have one yet.
+ALTER TABLE ratholes  ADD COLUMN zone VARCHAR(100) NOT NULL DEFAULT '' AFTER rathole_name;
+ALTER TABLE tp_check  ADD COLUMN zone VARCHAR(100) NOT NULL DEFAULT '' AFTER category;
+ALTER TABLE dino_feed ADD COLUMN zone VARCHAR(100) NOT NULL DEFAULT '' AFTER tp_name;
+```
+
+> If your dino-feed table has a different name, change `dino_feed` above.
+> Generators already use `subzone`, Spam Zones already use `zone_name` — no change.
+
+Optional: seed zones from what you already typed in the past, so nothing
+needs re-entering:
+
+```sql
+INSERT IGNORE INTO zones (server, zone_name)
+SELECT DISTINCT server, subzone FROM generators WHERE subzone <> '';
+INSERT IGNORE INTO zones (server, zone_name)
+SELECT DISTINCT server, zone_name FROM spam_zones WHERE zone_name <> '';
+```
+
+## Step 2 — update the ratholes + TP Check PHP files
+
+Re-upload `ratholes.php`, `add_rathole.php`, `update_rathole.php`,
+`tp_check.php`, `add_tp_check.php`, `update_tp_check.php` from the sections
+above — they now read/write the `zone` field.
+
+## Step 3 — update your existing dino feed PHP files
+
+The bot now also sends `zone` to these. In each file, add the `zone` field:
+
+* `dino_feed.php` — include `zone` in the `SELECT` column list (or use `SELECT *`).
+* `add_dino_feed.php` — read it and insert it:
+  ```php
+  $zone = mysqli_real_escape_string($conn, $_GET['zone'] ?? '');
+  // INSERT INTO dino_feed (server, tp_name, zone) VALUES ('$server', '$tp_name', '$zone')
+  ```
+* `update_dino_feed.php` — same, and add `zone = '$zone'` to the `UPDATE ... SET`.
+
+## `/discord/zones.php` — list
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$server = mysqli_real_escape_string($conn, $_GET['server'] ?? '');
+$result = $conn->query("
+    SELECT id, server, zone_name
+    FROM zones
+    WHERE server = '$server'
+    ORDER BY zone_name ASC
+");
+$out = [];
+while ($row = $result->fetch_assoc()) { $out[] = $row; }
+echo json_encode($out);
+?>
+```
+
+## `/discord/add_zone.php`
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$server = mysqli_real_escape_string($conn, $_GET['server']    ?? '');
+$name   = mysqli_real_escape_string($conn, trim($_GET['zone_name'] ?? ''));
+if ($server === '' || $name === '') {
+    echo json_encode(['error' => 'missing server or zone_name']); exit;
+}
+$conn->query("INSERT IGNORE INTO zones (server, zone_name) VALUES ('$server', '$name')");
+echo json_encode(['ok' => true]);
+?>
+```
+
+## `/discord/update_zone.php` — rename (also renames it everywhere it's used)
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$id     = intval($_GET['id'] ?? 0);
+$server = mysqli_real_escape_string($conn, $_GET['server']    ?? '');
+$name   = mysqli_real_escape_string($conn, trim($_GET['zone_name'] ?? ''));
+if ($id <= 0 || $name === '') {
+    echo json_encode(['error' => 'missing id or zone_name']); exit;
+}
+$res = $conn->query("SELECT server, zone_name FROM zones WHERE id = $id");
+$old = $res ? $res->fetch_assoc() : null;
+if (!$old) { echo json_encode(['error' => 'zone not found']); exit; }
+$srv     = mysqli_real_escape_string($conn, $old['server']);
+$oldName = mysqli_real_escape_string($conn, $old['zone_name']);
+
+$conn->query("UPDATE zones SET zone_name = '$name' WHERE id = $id");
+
+// Keep existing records pointing at the renamed zone.
+$cascade = [
+    "UPDATE generators SET subzone   = '$name' WHERE server = '$srv' AND subzone   = '$oldName'",
+    "UPDATE spam_zones SET zone_name = '$name' WHERE server = '$srv' AND zone_name = '$oldName'",
+    "UPDATE ratholes   SET zone      = '$name' WHERE server = '$srv' AND zone      = '$oldName'",
+    "UPDATE tp_check   SET zone      = '$name' WHERE server = '$srv' AND zone      = '$oldName'",
+    "UPDATE dino_feed  SET zone      = '$name' WHERE server = '$srv' AND zone      = '$oldName'",
+];
+foreach ($cascade as $sql) {
+    try { $conn->query($sql); } catch (Throwable $e) { /* table name differs - skip */ }
+}
+echo json_encode(['ok' => true]);
+?>
+```
+
+> Rename the tables in `$cascade` if yours are called something else.
+
+## `/discord/delete_zone.php`
+
+```php
+<?php
+include 'db.php';
+if ($_GET['key'] != 'SUPER_SECRET_KEY') { die(); }
+$id = intval($_GET['id'] ?? 0);
+if ($id <= 0) { echo json_encode(['error' => 'missing id']); exit; }
+$conn->query("DELETE FROM zones WHERE id = $id");
+echo json_encode(['ok' => true]);
+?>
+```
+
+Deleting a zone does NOT delete records that used it — they keep the old
+zone text; it just disappears from the dropdowns.
+
+## Test manually
+
+```
+https://www.t-doc.co.za/discord/add_zone.php?key=SUPER_SECRET_KEY&server=2491&zone_name=North
+https://www.t-doc.co.za/discord/zones.php?key=SUPER_SECRET_KEY&server=2491
 ```

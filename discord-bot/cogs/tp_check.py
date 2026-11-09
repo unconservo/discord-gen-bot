@@ -25,6 +25,7 @@ import discord
 from discord.ext import commands
 
 from api_client import api_client
+from cogs import zones
 from config import (
     API_ADD_TP_CHECK,
     API_DELETE_TP_CHECK,
@@ -49,7 +50,7 @@ def _match(row: dict, query: str) -> bool:
         return True
     haystack = " ".join(
         str(row.get(k, "") or "").lower()
-        for k in ("tp_name", "category", "description")
+        for k in ("tp_name", "category", "zone", "description")
     )
     return q in haystack
 
@@ -63,6 +64,7 @@ def _tp_embed(row: dict, index: int, total: int, server: str) -> discord.Embed:
     embed.add_field(
         name="Category", value=row.get("category") or "—", inline=True
     )
+    embed.add_field(name="Zone", value=row.get("zone") or "—", inline=True)
     if row.get("created_by"):
         embed.add_field(name="Added by", value=str(row["created_by"]), inline=True)
     embed.set_footer(text=f"Server {server}  |  {index + 1} / {total}")
@@ -88,7 +90,7 @@ def _search_results_embed(server: str, query: str, rows: List[dict]) -> discord.
         return embed
     for row in rows[:15]:
         embed.add_field(
-            name=f"{row.get('category', '—')} · {row.get('tp_name', '?')}",
+            name=f"{row.get('category', '—')} · {row.get('tp_name', '?')} · {row.get('zone') or '—'}",
             value=(row.get("description") or "*(no description)*")[:200],
             inline=False,
         )
@@ -112,9 +114,11 @@ class AddTPModal(discord.ui.Modal, title="Add TP"):
         max_length=1000,
     )
 
-    def __init__(self, server: str) -> None:
+    def __init__(self, server: str, zone_names: List[str]) -> None:
         super().__init__()
         self.server = server
+        self.zone = zones.zone_select(zone_names)
+        self.add_item(zones.zone_label(self.zone))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
@@ -123,6 +127,7 @@ class AddTPModal(discord.ui.Modal, title="Add TP"):
             {
                 "server": self.server,
                 "tp_name": self.name.value,
+                "zone": zones.selected(self.zone),
                 "category": self.category.value,
                 "description": self.description.value,
                 "created_by": interaction.user.name,
@@ -145,10 +150,12 @@ class EditTPModal(discord.ui.Modal, title="Edit TP"):
         max_length=1000,
     )
 
-    def __init__(self, server: str, row: dict) -> None:
+    def __init__(self, server: str, row: dict, zone_names: List[str]) -> None:
         super().__init__()
         self.server = server
         self.tp_name = row.get("tp_name", "")
+        self.zone = zones.zone_select(zone_names, row.get("zone"))
+        self.add_item(zones.zone_label(self.zone))
         self.category.default = row.get("category", "")
         self.description.default = row.get("description", "")
 
@@ -159,6 +166,7 @@ class EditTPModal(discord.ui.Modal, title="Edit TP"):
             {
                 "server": self.server,
                 "tp_name": self.tp_name,
+                "zone": zones.selected(self.zone),
                 "category": self.category.value,
                 "description": self.description.value,
             },
@@ -225,15 +233,21 @@ class TPCheckView(discord.ui.View):
 
     @discord.ui.button(label="Add TP", style=discord.ButtonStyle.success, row=1)
     async def add_btn(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
-        await interaction.response.send_modal(AddTPModal(self.server))
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
+        await interaction.response.send_modal(AddTPModal(self.server, names))
 
     @discord.ui.button(label="Edit TP", style=discord.ButtonStyle.primary, row=1)
     async def edit_btn(self, interaction: discord.Interaction, _button: discord.ui.Button) -> None:
         if not self.rows:
             await interaction.response.send_message("Nothing to edit.", ephemeral=True)
             return
+        names = await zones.require_zone_names(interaction, self.server)
+        if names is None:
+            return
         await interaction.response.send_modal(
-            EditTPModal(self.server, self.rows[self.index])
+            EditTPModal(self.server, self.rows[self.index], names)
         )
 
     @discord.ui.button(label="Delete TP", style=discord.ButtonStyle.danger, row=1)
