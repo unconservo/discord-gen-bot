@@ -177,14 +177,15 @@ class EditZoneButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        names = await zones.require_zone_names(interaction, self.server)
+        await interaction.response.defer(ephemeral=True)
+        names = await zones.require_zone_names(interaction, self.server, deferred=True)
         if names is None:
             return
         data = await api_client.get(API_SPAM_ZONES, {"server": self.server})
         if not data:
-            await interaction.response.send_message("No zones found", ephemeral=True)
+            await interaction.followup.send("No spam zones found", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select zone to edit", view=EditZoneSelectView(data, names), ephemeral=True
         )
 

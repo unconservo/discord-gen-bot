@@ -43,7 +43,23 @@ and a new Ratholes management feature (lat/lon + image upload).
   (using `—` when unset), and `"0"` is treated as a valid coordinate.
   Verified by 7 new pytest regression tests in `tests/test_ratholes.py`.
 
+### 2026-06 — Zones feature
+- New `cogs/zones.py`: per-server zone list, Add / Edit (rename) / Delete via
+  Server menu -> **Zones** (anyone can manage).
+- Zone dropdown (Label+Select inside modals, discord.py>=2.6) replaces free-text
+  zone fields in Generators (subzone, server picked first if unknown), Dino Feed,
+  Spam Zones, Ratholes, TP Check. Forms blocked with "add a zone first" if none.
+- 10-min zone cache (empty results never cached), warmed on server menu open;
+  modal-gating fetch capped at 2.5s to respect Discord's 3s limit.
+- PHP_SETUP.md: `zones` table, ALTERs adding `zone` to ratholes/tp_check/dino_feed,
+  zones/add/update(cascading rename)/delete PHP, updated rathole/TP PHP.
+- 120 pytest tests pass (tests/test_zones.py, tests/test_zones_review.py).
+
 ## Prioritised Backlog
+### P1
+- `/oao_find` global search across TPs, ratholes, spam zones
+- `/oao_version` command (bot version + loaded cogs)
+
 ### P2 / Future (no active requests)
 - Per-user permission gates via Discord role checks in modals
 - Optional: additional Rathole fields (tags, visibility, notes)

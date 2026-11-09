@@ -257,3 +257,44 @@ def test_all_zone_modals_serialize_for_discord():
         d = _payload(m)
         assert len(d["components"]) <= 5
         assert any(c["type"] == 18 for c in d["components"])  # Label component
+
+
+@pytest.mark.asyncio
+async def test_zone_add_rejects_blank_and_reports_backend_error():
+    m = zones.ZoneAddModal("2491")
+    m.zone_name._value = "   "
+    i = _interaction()
+    with patch("cogs.zones.api_client") as fake:
+        fake.get = AsyncMock(return_value={"ok": True})
+        await m.on_submit(i)
+        fake.get.assert_not_awaited()
+    assert "empty" in i.followup.send.call_args.args[0]
+
+    m.zone_name._value = "East"
+    i = _interaction()
+    with patch("cogs.zones.api_client") as fake:
+        fake.get = AsyncMock(return_value={"error": "db down"})
+        await m.on_submit(i)
+    assert "db down" in i.followup.send.call_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_invalidate_during_inflight_fetch_does_not_cache_stale():
+    async def slow(*_a, **_k):
+        await asyncio.sleep(0.05)
+        return list(ZONES)
+
+    with patch("cogs.zones.api_client") as fake:
+        fake.get = slow
+        t = asyncio.ensure_future(zones.fetch_zones("2491"))
+        await asyncio.sleep(0)
+        zones.invalidate("2491")
+        await t
+    assert "2491" not in zones._cache
+
+
+def test_action_view_carries_current_subzone():
+    from cogs.generators import _action_view
+
+    v = _action_view([{"name": "G", "server": "2491", "subzone": "North"}], "G")
+    assert v.server == "2491" and v.current_subzone == "North"

@@ -377,14 +377,15 @@ class EditRatholeButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        names = await zones.require_zone_names(interaction, self.server)
+        await interaction.response.defer(ephemeral=True)
+        names = await zones.require_zone_names(interaction, self.server, deferred=True)
         if names is None:
             return
         records = await _fetch_ratholes(self.server)
         if not records:
-            await interaction.response.send_message("No ratholes found.", ephemeral=True)
+            await interaction.followup.send("No ratholes found.", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select rathole to edit",
             view=EditRatholeSelectView(self.server, records, names),
             ephemeral=True,

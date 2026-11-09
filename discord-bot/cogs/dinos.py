@@ -138,16 +138,15 @@ class EditDinoFeedButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        names = await zones.require_zone_names(interaction, self.server)
+        await interaction.response.defer(ephemeral=True)
+        names = await zones.require_zone_names(interaction, self.server, deferred=True)
         if names is None:
             return
         data = await api_client.get(API_DINO_FEED, {"server": self.server})
         if not data:
-            await interaction.response.send_message(
-                "No TP records found", ephemeral=True
-            )
+            await interaction.followup.send("No TP records found", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select TP to edit",
             view=EditDinoFeedSelectView(data, names),
             ephemeral=True,

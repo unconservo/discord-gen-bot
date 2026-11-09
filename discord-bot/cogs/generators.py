@@ -195,6 +195,11 @@ def _server_of(data: List[dict], name: str) -> Optional[str]:
     )
 
 
+def _action_view(data: List[dict], name: str) -> "ActionView":
+    subzone = next((g.get("subzone") for g in data or [] if g.get("name") == name), None)
+    return ActionView(name, _server_of(data, name), subzone)
+
+
 class AddModal(discord.ui.Modal, title="Add Generator"):
     name = discord.ui.TextInput(label="Name")
     days = discord.ui.TextInput(label="Days")
@@ -352,10 +357,13 @@ class ConfirmDelete(discord.ui.View):
 # ACTION VIEW (per generator)
 # =========================================================================
 class ActionView(discord.ui.View):
-    def __init__(self, name: str, server: Optional[str] = None) -> None:
+    def __init__(
+        self, name: str, server: Optional[str] = None, subzone: Optional[str] = None
+    ) -> None:
         super().__init__()
         self.name = name
         self.server = server
+        self.current_subzone = subzone
 
     @discord.ui.button(label="Refuel", style=discord.ButtonStyle.success)
     async def refuel(
@@ -375,7 +383,7 @@ class ActionView(discord.ui.View):
         names = await zones.require_zone_names(interaction, self.server)
         if names is None:
             return
-        await interaction.response.send_modal(SubzoneModal(self.name, names))
+        await interaction.response.send_modal(SubzoneModal(self.name, names, self.current_subzone))
 
     @discord.ui.button(label="Rename", style=discord.ButtonStyle.secondary)
     async def rename(
@@ -435,7 +443,7 @@ class JumpButton(discord.ui.Button):
         )
         await interaction.followup.send(
             f"{self.gen_name}",
-            view=ActionView(self.gen_name, _server_of(data, self.gen_name)),
+            view=_action_view(data, self.gen_name),
             ephemeral=True,
         )
 
@@ -477,7 +485,7 @@ class SearchResultSelect(discord.ui.Select):
             view=MainView(data, page, "dashboard", self.server_filter),
         )
         await interaction.followup.send(
-            f"{gen_name}", view=ActionView(gen_name, _server_of(data, gen_name)), ephemeral=True
+            f"{gen_name}", view=_action_view(data, gen_name), ephemeral=True
         )
 
 
@@ -645,7 +653,7 @@ class GeneratorSelect(discord.ui.Select):
         name = self.values[0]
         data = getattr(self.view, "data", [])
         await interaction.response.send_message(
-            f"{name}", view=ActionView(name, _server_of(data, name)), ephemeral=True
+            f"{name}", view=_action_view(data, name), ephemeral=True
         )
 
 
@@ -660,7 +668,7 @@ class SearchSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
         await interaction.response.send_message(
-            f"{name}", view=ActionView(name, _server_of(self.data, name)), ephemeral=True
+            f"{name}", view=_action_view(self.data, name), ephemeral=True
         )
 
 

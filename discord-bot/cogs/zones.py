@@ -40,7 +40,10 @@ async def _load(server: str) -> List[dict]:
     rows = data if isinstance(data, list) else []
     rows = [r for r in rows if isinstance(r, dict) and r.get("zone_name")]
     rows.sort(key=lambda r: str(r["zone_name"]).lower())
-    _cache[server] = (time.monotonic(), rows)
+    # Empty may mean a backend failure (api_client returns []), so never cache
+    # it; also skip if invalidate() ran while this fetch was in flight.
+    if rows and _inflight.get(server) is asyncio.current_task():
+        _cache[server] = (time.monotonic(), rows)
     return rows
 
 
@@ -57,6 +60,7 @@ async def fetch_zones(server: str, *, use_cache: bool = True) -> List[dict]:
 
 def invalidate(server: str) -> None:
     _cache.pop(server, None)
+    _inflight.pop(server, None)
 
 
 def warm(server: str) -> None:
@@ -72,29 +76,43 @@ def zone_names(rows: List[dict]) -> List[str]:
 
 
 async def require_zone_names(
-    interaction: discord.Interaction, server: str
+    interaction: discord.Interaction, server: str, *, deferred: bool = False
 ) -> Optional[List[str]]:
     """Return zone names, or reply ephemerally and return None.
 
-    Must be called BEFORE the interaction has been responded to.
+    deferred=False: interaction not yet responded (e.g. a modal will follow),
+    so the load is capped at FAST_TIMEOUT_SECONDS. deferred=True: already
+    deferred, reply via followup and wait as long as the API client does.
     """
+    reply = interaction.followup.send if deferred else interaction.response.send_message
     try:
-        rows = await asyncio.wait_for(fetch_zones(server), FAST_TIMEOUT_SECONDS)
+        task = fetch_zones(server)
+        rows = await (task if deferred else asyncio.wait_for(task, FAST_TIMEOUT_SECONDS))
     except asyncio.TimeoutError:
-        await interaction.response.send_message(
+        await reply(
             "Zones are still loading from the backend - please click again in a moment.",
             ephemeral=True,
         )
         return None
+    except Exception:
+        log.exception("Zone fetch failed for server %s", server)
+        await reply("Couldn't load zones - please try again.", ephemeral=True)
+        return None
     names = zone_names(rows)
     if not names:
-        await interaction.response.send_message(
+        await reply(
             f"No zones exist for Server {server} yet. Open **Zones** in the "
             "server menu and add one first.",
             ephemeral=True,
         )
         return None
     return names
+
+
+def api_error(resp) -> Optional[str]:
+    if isinstance(resp, dict) and resp.get("error"):
+        return str(resp["error"])
+    return None
 
 
 def zone_select(names: List[str], current: Optional[str] = None) -> discord.ui.Select:
@@ -126,8 +144,14 @@ class ZoneAddModal(discord.ui.Modal, title="Add Zone"):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         name = self.zone_name.value.strip()
-        await api_client.get(API_ADD_ZONE, {"server": self.server, "zone_name": name})
+        if not name:
+            await interaction.followup.send("Zone name can't be empty.", ephemeral=True)
+            return
+        resp = await api_client.get(API_ADD_ZONE, {"server": self.server, "zone_name": name})
         invalidate(self.server)
+        if err := api_error(resp):
+            await interaction.followup.send(f"Couldn't add zone: {err}", ephemeral=True)
+            return
         logger = getattr(interaction.client, "log_action", None)
         if logger:
             await logger(interaction.user, "ZONE_ADD", name, self.server)
@@ -147,11 +171,17 @@ class ZoneRenameModal(discord.ui.Modal, title="Edit Zone"):
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         name = self.zone_name.value.strip()
-        await api_client.get(
+        if not name:
+            await interaction.followup.send("Zone name can't be empty.", ephemeral=True)
+            return
+        resp = await api_client.get(
             API_UPDATE_ZONE,
             {"id": self.zone_id, "server": self.server, "zone_name": name},
         )
         invalidate(self.server)
+        if err := api_error(resp):
+            await interaction.followup.send(f"Couldn't rename zone: {err}", ephemeral=True)
+            return
         logger = getattr(interaction.client, "log_action", None)
         if logger:
             await logger(interaction.user, "ZONE_EDIT", f"{self.old_name} -> {name}", self.server)
@@ -190,8 +220,11 @@ class ZoneDeleteSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         row = next(r for r in self.rows if str(r["id"]) == self.values[0])
         await interaction.response.defer(ephemeral=True)
-        await api_client.get(API_DELETE_ZONE, {"id": row["id"], "server": self.server})
+        resp = await api_client.get(API_DELETE_ZONE, {"id": row["id"], "server": self.server})
         invalidate(self.server)
+        if err := api_error(resp):
+            await interaction.followup.send(f"Couldn't delete zone: {err}", ephemeral=True)
+            return
         logger = getattr(interaction.client, "log_action", None)
         if logger:
             await logger(interaction.user, "ZONE_DELETE", str(row["zone_name"]), self.server)
@@ -238,15 +271,10 @@ class ZonesView(discord.ui.View):
         )
 
     async def _rows_or_reply(self, interaction: discord.Interaction) -> List[dict]:
-        try:
-            rows = await asyncio.wait_for(fetch_zones(self.server), FAST_TIMEOUT_SECONDS)
-        except asyncio.TimeoutError:
-            await interaction.response.send_message(
-                "Zones are still loading - please click again in a moment.", ephemeral=True
-            )
-            return []
+        await interaction.response.defer(ephemeral=True)
+        rows = await fetch_zones(self.server)
         if not rows:
-            await interaction.response.send_message("No zones yet.", ephemeral=True)
+            await interaction.followup.send("No zones yet.", ephemeral=True)
         return rows
 
     @discord.ui.button(label="Add Zone", style=discord.ButtonStyle.success, row=0)
@@ -258,7 +286,7 @@ class ZonesView(discord.ui.View):
         rows = await self._rows_or_reply(interaction)
         if not rows:
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select zone to edit",
             view=_SingleSelectView(ZoneEditSelect(self.server, rows)),
             ephemeral=True,
@@ -269,7 +297,7 @@ class ZonesView(discord.ui.View):
         rows = await self._rows_or_reply(interaction)
         if not rows:
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select zone to delete",
             view=_SingleSelectView(ZoneDeleteSelect(self.server, rows)),
             ephemeral=True,

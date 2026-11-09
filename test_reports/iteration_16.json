@@ -1,0 +1,36 @@
+{
+  "summary": "Discord bot Zones feature: reviewed the code and ran unit tests with mocks only (no live Discord or PHP). Added tests/test_zones_review.py with 33 tests: fresh-import cycle checks for 7 cogs, cache TTL and use_cache=False, the ZonesView Add/Edit/Delete/Refresh buttons, ZoneEditSelect opening the rename modal with id prefilled, ZonesMenuButton render and custom_id, log_action calls, to_dict serialization of all 12 zone modals (5 or fewer components, title 45 chars or fewer), the no-zones block on Add/Edit buttons in dinos/spam/ratholes/tp_check, ActionView subzone with and without a server, and the AddServerSelect to AddModal flow. Full suite result: all tests pass plus 1 strict-xfail, which records a real bug (failed zone fetch is cached for 10 minutes).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "cogs/zones.py fetch_zones/_load", "issue": "api_client._request returns [] on total failure (timeout, ClientError or bad JSON). _load caches that [] for CACHE_TTL_SECONDS=600, so one transient backend failure makes every zone form say 'No zones exist ... add one first' for 10 minutes. The Zones screen also shows 'No zones yet'. Reproduced by test_failed_fetch_result_is_cached_for_ttl (strict xfail). Fix: don't cache empty results, or use a short TTL for them."},
+      {"endpoint": "ZoneAddModal / ZoneRenameModal / ZoneDeleteSelect", "issue": "The API response is ignored. PHP returns {'error': ...} for an empty name (e.g. only spaces, which strip() turns into ''), an unknown id or a missing parameter, but the bot always reports success ('Zone **** added.'). Fix: check for an 'error' key, and validate that the stripped name is not empty before calling the API."},
+      {"endpoint": "Edit buttons in dinos/spam_zones/ratholes", "issue": "require_zone_names can take up to 2.5s on a cold cache. The button then makes a second API call (the record fetch) before its first response, without deferring. These two waits run one after the other, so a slow backend can push past Discord's 3s limit and cause 'Unknown interaction'. Fix: fetch zones and records concurrently with asyncio.gather under one timeout, or give the record fetch a short timeout."},
+      {"endpoint": "zones.fetch_zones + invalidate", "issue": "Race: if a fetch is already in flight (e.g. started by warm()) when a zone is added, invalidate() only clears _cache. The in-flight _load then finishes and writes the stale list back into the cache for 10 minutes. Fix: also drop _inflight[server] in invalidate, or add a generation counter."},
+      {"endpoint": "zones.require_zone_names", "issue": "Only asyncio.TimeoutError is caught. Any other exception from fetch_zones leaves the interaction unanswered (the user sees 'This interaction failed')."},
+      {"endpoint": "generators.ActionView.subzone", "issue": "SubzoneModal is opened without the generator's current subzone, so no option is pre-selected. Minor UX gap."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/discord-bot/tests/test_zones.py", "/app/discord-bot/tests/test_zones_review.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Don't cache empty or failed zone fetches for 10 minutes in zones._load. When fixed, remove the xfail on test_failed_fetch_result_is_cached_for_ttl.",
+    "Check PHP 'error' responses in the zone add/rename/delete handlers and reject empty names.",
+    "Clear _inflight in invalidate() to avoid stale cache writes.",
+    "Catch generic exceptions in require_zone_names and reply ephemerally.",
+    "Reduce the serial latency in the dino/spam/rathole Edit buttons (gather the zones and records fetches).",
+    "Optional: pass the current subzone to SubzoneModal from ActionView."
+  ],
+  "critical_code_review_comments": [
+    "generators.py is 1061 lines; consider splitting it (views, modals, buttons).",
+    "Zone dropdowns are capped at 25 options and records with zones beyond the first 25 can't be selected. This is noted in the embed footer only.",
+    "No circular-import problems: all cogs import cleanly in a fresh interpreter. The lazy BackButton import in ZonesView works."
+  ],
+  "updated_files": ["/app/discord-bot/tests/test_zones_review.py"],
+  "success_rate": {"backend": "All tests pass plus 1 strict-xfail recording a real bug (cached failure)", "frontend": "N/A"},
+  "seed_data_creation": "None",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Discord bot only; run: cd /app/discord-bot && python -m pytest -q -p no:warnings tests. test_zones_review.py has a strict xfail for the empty-cache bug; it should be flipped to a normal test once fixed.",
+  "rca of the issue": "Empty-cache bug: api_client swallows all failures and returns []. zones._load treats [] as a valid 'no zones' list and stores it with a timestamp, so require_zone_names gets the cached [] and blocks forms until the TTL expires. To reproduce: the first fetch returns [] (simulating a failure) and the second would return zones, but the second call still returns None because of the cache. Fix: skip caching when rows is empty, or use a TTL of a few seconds."
+}
