@@ -106,6 +106,8 @@ and a new Ratholes management feature (lat/lon + image upload).
 
 - 2026-12: Server Status + generator dashboard footer now count down from last refuel (same maths as alerts); PHP summary only a fallback. Shows "Ran out" count.
 
+- 2026-12: Per-server Leaderboard button in each server menu (oao:menu:leaderboard:{server}), filters log lines by [server].
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

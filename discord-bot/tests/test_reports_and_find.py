@@ -412,3 +412,36 @@ async def test_home_screen_leaderboard_button():
         await btn.callback(i)
     kw = i.followup.send.call_args.kwargs
     assert kw["ephemeral"] is True and "bob" in kw["embed"].description
+
+
+def test_count_refuels_per_server_handles_brackets_in_names():
+    from cogs.reports import count_refuels
+
+    lines = [
+        "[log] bob -> UPDATE -> [71] Gen Meat Lake [2491] -> 30.0d (id:1)",
+        "[log] bob -> UPDATE -> [12] Gen X [2175] -> 5.0d",
+        "[log] amy -> UPDATE -> Gen Y [2491] -> 5.0d",
+        "[log] amy -> UPDATE -> Gen Z [Unknown] -> 5.0d",
+    ]
+    assert count_refuels(lines, "2491") == {"bob": 1, "amy": 1}
+    assert count_refuels(lines, "2175") == {"bob": 1}
+    assert count_refuels(lines) == {"bob": 2, "amy": 2}
+
+
+@pytest.mark.asyncio
+async def test_server_menu_leaderboard_button():
+    from cogs import reports
+    from cogs.dashboard import ServerMenuView
+
+    with patch("cogs.zones.warm"):
+        v = ServerMenuView("2491")
+    v.to_components()
+    btn = next(c for c in v.children if isinstance(c, reports.LeaderboardButton))
+    assert btn.custom_id == "oao:menu:leaderboard:2491"
+    texts = ["[log] bob -> UPDATE -> G1 [2491] -> 1.0d", "[log] amy -> UPDATE -> G2 [2175] -> 1.0d"]
+    i = _i()
+    i.client = MagicMock()
+    with patch.object(reports, "_log_texts", new=AsyncMock(return_value=texts)):
+        await btn.callback(i)
+    e = i.followup.send.call_args.kwargs["embed"]
+    assert "Server 2491" in e.title and "bob" in e.description and "amy" not in e.description

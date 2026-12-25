@@ -29,6 +29,7 @@ from utils import effective_days, format_time, now_utc, parse_iso_utc
 log = logging.getLogger(__name__)
 
 _REFUEL_RE = re.compile(r"^\[log\] (.+?) -> UPDATE -> ")
+_SERVER_RE = re.compile(r"^\[log\] .+? -> UPDATE -> .* \[([^\]]*)\](?: ->| \(id:|\s*$)")
 _UID_RE = re.compile(r"\(id:(\d+)\)\s*$")
 _WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -138,12 +139,17 @@ def build_planner_embed(
 
 
 # ------------------------------------------------------------------ leaderboard
-def count_refuels(messages: List[str]) -> Counter:
+def count_refuels(messages: List[str], server: Optional[str] = None) -> Counter:
     counts: Counter = Counter()
     for text in messages:
         m = _REFUEL_RE.match(text or "")
-        if m:
-            counts[m.group(1)] += 1
+        if not m:
+            continue
+        if server:
+            s = _SERVER_RE.match(text)
+            if not s or s.group(1) != str(server):
+                continue
+        counts[m.group(1)] += 1
     return counts
 
 
@@ -157,9 +163,11 @@ def refuel_user_ids(messages: List[str]) -> Dict[str, int]:
     return out
 
 
-async def read_refuel_log(bot: commands.Bot, days: int = 7) -> Optional[Counter]:
+async def read_refuel_log(
+    bot: commands.Bot, days: int = 7, server: Optional[str] = None
+) -> Optional[Counter]:
     texts = await _log_texts(bot, days)
-    return None if texts is None else count_refuels(texts)
+    return None if texts is None else count_refuels(texts, server)
 
 
 async def _log_texts(bot: commands.Bot, days: int = 7) -> Optional[List[str]]:
@@ -195,8 +203,11 @@ def shoutout_text(counts: Counter, ids: Dict[str, int]) -> Optional[str]:
     )
 
 
-def build_leaderboard_embed(counts: Optional[Counter], days: int = 7) -> discord.Embed:
-    embed = discord.Embed(title=f"Refuel leaderboard - last {days} days", color=0xF1C40F)
+def build_leaderboard_embed(
+    counts: Optional[Counter], days: int = 7, server: Optional[str] = None
+) -> discord.Embed:
+    where = f" - Server {server}" if server else ""
+    embed = discord.Embed(title=f"Refuel leaderboard{where} - last {days} days", color=0xF1C40F)
     if counts is None:
         embed.description = (
             "Can't read the log channel. Set LOG_CHANNEL_ID in Railway Variables and give "
@@ -280,15 +291,22 @@ class PlannerButton(discord.ui.Button):
 
 
 class LeaderboardButton(discord.ui.Button):
-    """Persistent 'Leaderboard' button on the home screen (private result)."""
+    """Persistent 'Leaderboard' button: all servers on home, one server in a server menu."""
 
-    def __init__(self) -> None:
-        super().__init__(label="Leaderboard", style=discord.ButtonStyle.primary, custom_id="oao:nav:leaderboard")
+    def __init__(self, server: Optional[str] = None) -> None:
+        super().__init__(
+            label="Leaderboard",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"oao:menu:leaderboard:{server}" if server else "oao:nav:leaderboard",
+        )
+        self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        counts = await read_refuel_log(interaction.client)
-        await interaction.followup.send(embed=build_leaderboard_embed(counts), ephemeral=True)
+        counts = await read_refuel_log(interaction.client, server=self.server)
+        await interaction.followup.send(
+            embed=build_leaderboard_embed(counts, server=self.server), ephemeral=True
+        )
 
 
 def weekly_channel_id() -> int:

@@ -179,9 +179,10 @@ class ServerMenuView(discord.ui.View):
         self.add_item(RatholeMenuButton(server))
         self.add_item(SpamMenuButton(server))
         self.add_item(ZonesMenuButton(server))
-        from cogs.reports import PlannerButton  # lazy - avoid circular import
+        from cogs.reports import LeaderboardButton, PlannerButton  # lazy - avoid cycle
 
         self.add_item(PlannerButton(server))
+        self.add_item(LeaderboardButton(server))
         self.add_item(HomeButton())
 
 
