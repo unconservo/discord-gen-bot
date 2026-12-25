@@ -124,9 +124,9 @@ async def open_hit(interaction: discord.Interaction, section: str, server: str, 
         from cogs.tp_check import TPCheckView, _fetch_tps, _tp_embed
 
         rows = await _fetch_tps(server)
-        idx = next((i for i, r in enumerate(rows) if r.get("tp_name") == name), 0)
-        if not rows:
-            await send("That TP no longer exists.", ephemeral=True)
+        idx = next((i for i, r in enumerate(rows) if r.get("tp_name") == name), None)
+        if idx is None:
+            await send("That TP couldn't be loaded - it may have been deleted.", ephemeral=True)
             return
         await send(embed=_tp_embed(rows[idx], idx, len(rows), server),
                    view=TPCheckView(server, rows, idx), ephemeral=True)
@@ -134,7 +134,10 @@ async def open_hit(interaction: discord.Interaction, section: str, server: str, 
         from cogs.ratholes import RatholeView, _fetch_ratholes
 
         rows = await _fetch_ratholes(server)
-        idx = next((i for i, r in enumerate(rows) if r.get("rathole_name") == name), 0)
+        idx = next((i for i, r in enumerate(rows) if r.get("rathole_name") == name), None)
+        if idx is None:
+            await send("That rathole couldn't be loaded - it may have been deleted.", ephemeral=True)
+            return
         view = RatholeView(server, rows, page=idx)
         await send(embed=view.current_embed(), view=view, ephemeral=True)
     elif section == "Dino Feed":
@@ -165,7 +168,11 @@ class HitSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         section, server, row = self.hits[int(self.values[0])]
-        await open_hit(interaction, section, server, row, self.generators)
+        try:
+            await open_hit(interaction, section, server, row, self.generators)
+        except Exception as e:  # noqa: BLE001 - always answer the user
+            log.exception("open_hit failed: %s", e)
+            await interaction.followup.send("Couldn't open that item - please try again.", ephemeral=True)
 
 
 class HitView(discord.ui.View):

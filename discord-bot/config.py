@@ -156,7 +156,9 @@ STATS_CHANNEL_ID: int = _env_id("STATS_CHANNEL_ID")
 # Weekly refuel planner + leaderboard post (Railway Variables override).
 WEEKLY_CHANNEL_ID: int = _env_id("WEEKLY_CHANNEL_ID")
 WEEKLY_POST_WEEKDAY: int = int(_env_id("WEEKLY_POST_WEEKDAY")) % 7  # 0=Monday
-WEEKLY_POST_HOUR_UTC: int = int(_env_id("WEEKLY_POST_HOUR_UTC") or 12) % 24
+WEEKLY_POST_HOUR_UTC: int = (
+    _env_id("WEEKLY_POST_HOUR_UTC") if os.getenv("WEEKLY_POST_HOUR_UTC", "").strip() else 12
+) % 24
 
 # Hour of the day (0-23, UTC) at which the daily stats post fires.
 STATS_POST_HOUR_UTC: int = 12

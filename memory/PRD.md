@@ -84,6 +84,16 @@ and a new Ratholes management feature (lat/lon + image upload).
   maths they hit 0 around 2026-12-17. Awaiting user confirmation of in-game fuel.
 - Deploy flow: Save to GitHub -> main; Railway Root Directory must be /discord-bot.
 
+### 2026-12 — Global find picker + reports
+- /oao_find and a new persistent **Find** button on the home screen: results dropdown
+  "[Gen]/[TP]/[Rathole]/[Spam]/[Dino Feed] name - Server X · zone"; selecting opens that
+  item's normal screen (generator actions, TP view at item, rathole view, dino/spam views).
+- cogs/reports.py: /oao_stale + Tools "Stale 30d+" button, /oao_planner (next 7 days,
+  sorted, Discord timestamps), /oao_leaderboard (parses bot's UPDATE lines in LOG channel,
+  last 7 days), weekly post (planner + leaderboard) WEEKLY_POST_WEEKDAY/HOUR_UTC to
+  WEEKLY_CHANNEL_ID (fallback STATS->ALERT->LOG). Embeds kept under Discord size limits.
+- 199 tests pass (iteration_18).
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

@@ -44,17 +44,22 @@ def _remaining(g: dict) -> Optional[float]:
         return None
 
 
-def _add_lines(embed: discord.Embed, lines: List[str], title: str) -> None:
-    """Pack lines into <=1024-char fields (max 25 fields)."""
-    chunk = ""
-    part = 1
-    for line in lines:
+EMBED_BUDGET = 2900  # weekly post sends 2 embeds in one message (6000 total)
+
+
+def _add_lines(embed: discord.Embed, lines: List[str], title: str, budget: int = EMBED_BUDGET) -> None:
+    """Pack lines into <=1024-char fields, keeping the whole embed under `budget`."""
+    chunk, part = "", 1
+    for n, line in enumerate(lines):
+        line = line[:1000]
+        if len(embed) + len(chunk) + len(line) + 60 > budget or len(embed.fields) >= 23:
+            if chunk:
+                embed.add_field(name=f"{title} ({part})", value=chunk, inline=False)
+            embed.add_field(name="...", value=f"and {len(lines) - n} more", inline=False)
+            return
         if len(chunk) + len(line) + 1 > 1024:
             embed.add_field(name=f"{title} ({part})", value=chunk, inline=False)
             chunk, part = "", part + 1
-            if len(embed.fields) >= 24:
-                embed.add_field(name="...", value="List truncated.", inline=False)
-                return
         chunk = f"{chunk}\n{line}" if chunk else line
     if chunk:
         embed.add_field(name=title if part == 1 else f"{title} ({part})", value=chunk, inline=False)
@@ -140,11 +145,15 @@ async def read_refuel_log(bot: commands.Bot, days: int = 7) -> Optional[Counter]
     if not isinstance(ch, discord.TextChannel):
         return None
     after = now_utc() - dt.timedelta(days=days)
-    texts = [
-        m.content
-        async for m in ch.history(limit=None, after=after)
-        if bot.user and m.author.id == bot.user.id
-    ]
+    try:
+        texts = [
+            m.content
+            async for m in ch.history(limit=None, after=after)
+            if bot.user and m.author.id == bot.user.id
+        ]
+    except discord.HTTPException as e:  # Forbidden = no Read Message History
+        log.warning("Can't read log channel history: %s", e)
+        return None
     return count_refuels(texts)
 
 

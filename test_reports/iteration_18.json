@@ -1,0 +1,34 @@
+{
+  "summary": "Discord bot iteration 18: global find picker (cogs/find.py), reports (cogs/reports.py: stale/planner/leaderboard/weekly post), StaleButton, config. Tested with pytest and mocks only. Nothing connected to Discord or the PHP API. The existing suite (170 tests) passes. I added tests/test_iter18_review.py (29 tests): 24 pass and 5 fail, and each failure is a real bug. Full run: 194 passed, 5 failed. These work: search_all fans out to every server and source, matches case-insensitive partial text, and survives API errors. Picker labels and descriptions follow the spec and stay within Discord's 100-char limits. HitSelect caps at 25 options with unique values and renders. Each route (Gen/TP/Rathole/Spam/Dino Feed) defers once and sends exactly one followup. Deleted TPs and empty rathole lists are handled. FindModal and /oao_find each defer once. ServerSelectionView with FindButton stays within component limits with unique custom_ids. Stale boundary handling and bad or missing timestamps work. Planner skips bad days and uses effective_days. count_refuels matches logging_cog's real format and ignores ADD lines. read_refuel_log uses a 7-day window. /oao_stale is ephemeral. weekly_post skips when there is no channel and doesn't raise on send errors. The weekly channel fallback order is right. PLANNER_DAYS/STALE_DAYS/WEEKLY_* parse correctly. The Tools tab with StaleButton renders. No circular imports.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "cogs/reports.py build_stale_embed / build_planner_embed (_add_lines)", "issue": "_add_lines limits each field to 1024 chars and the embed to 25 fields, but not Discord's 6000-char total per embed (and per message across all embeds). 300 never-updated generators give a 17,697-char stale embed; 300 planner rows give 23,436 chars. Discord rejects these with HTTP 400 on /oao_stale, the Stale 30d+ button, /oao_planner and weekly_post (which sends planner + leaderboard in one message). On first deploy, when updated_at is NULL for every generator, /oao_stale will very likely hit this. Fix: track running len(embed) in _add_lines, stop near ~5,500 and add '...and N more'. For weekly_post, budget both embeds together or send them as two messages.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "cogs/reports.py oao_leaderboard / read_refuel_log", "issue": "If the bot can see LOG_CHANNEL_ID but lacks Read Message History, ch.history raises discord.Forbidden after defer(). No followup is sent, so the user is stuck on 'thinking...' (weekly_post catches it). Fix: catch discord.Forbidden/HTTPException in read_refuel_log and return None, which already shows the 'give the bot Read Message History' message."},
+      {"endpoint": "config.py WEEKLY_POST_HOUR_UTC", "issue": "int(_env_id(...) or 12): setting WEEKLY_POST_HOUR_UTC=0 (midnight) becomes 12. Fix: check whether the env var is set instead of using `or`. _env_id also drops '-' (e.g. -1 becomes 1); low impact."},
+      {"endpoint": "cogs/find.py HitSelect.callback / open_hit", "issue": "There is no try/except after defer(thinking=True). Any exception in a route (e.g. a TPCheckView/RatholeView constructor on odd data) leaves the 'thinking' message hanging. Risk is low because api_client never raises (it returns []). Also, when the API is down, a TP hit shows 'That TP no longer exists' (misleading), and a rathole hit whose name no longer matches quietly opens index 0, a different rathole. Consider 'not found' for ratholes too."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/discord-bot/tests/test_iter18_review.py", "/app/discord-bot/tests/test_reports_and_find.py"],
+  "action_items": [
+    "HIGH: limit stale and planner embeds to Discord's 6000-char total (len(embed)). weekly_post's 2-embed message must stay under 6000 combined. The test_*_within_6000 tests in tests/test_iter18_review.py should then pass.",
+    "Catch discord.Forbidden/HTTPException in read_refuel_log and return None so /oao_leaderboard always replies (test_leaderboard_command_forbidden_history_still_answers).",
+    "Fix WEEKLY_POST_HOUR_UTC=0 becoming 12 (test_config_weekly_hour_zero_is_midnight).",
+    "Wrap open_hit in try/except inside HitSelect.callback and send an error followup (test_hit_select_api_failure_still_answers_user).",
+    "Then rerun: cd /app/discord-bot && python -m pytest -q -p no:warnings tests"
+  ],
+  "critical_code_review_comments": [
+    "find.py: Generators route looks up by name across all matched generators (_gen_summary/_action_view). That's fine because generator names are globally unique (API_UPDATE keys on name). Passing [row] directly would be more robust.",
+    "find.py: TP index lookup by tp_name falls back to 0; if two TPs share a name on one server, it opens the first.",
+    "reports.py: _add_lines would add an empty-value field if a single line were over 1023 chars (unlikely with real names).",
+    "reports.py: read_refuel_log uses history(limit=None) for 7 days. That's fine at normal volume, but it gets slow on a busy log channel."
+  ],
+  "updated_files": ["/app/discord-bot/tests/test_iter18_review.py"],
+  "success_rate": {"backend": "97.5% (194/199); new review tests 24/29 - the 5 failures are real bugs listed above", "frontend": "N/A (Discord bot)"},
+  "seed_data_creation": "None - mocks only",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Discord bot in /app/discord-bot, mocks only (never connect to Discord or t-doc.co.za). tests/test_iter18_review.py holds the regression tests for the iteration 18 gaps; the 5 tests that fail now should pass after the fixes. Config tests reload the config module with monkeypatched env and restore it afterwards."
+}
