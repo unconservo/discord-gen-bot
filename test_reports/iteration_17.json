@@ -1,0 +1,34 @@
+{
+  "summary": "Discord bot, iteration 17 (mocks only, no live Discord or PHP). Reviewed generators.py (_options, Selects, TabButton, TestAlertButton, MainView), alerts.py (reminders, send_test_alert), find.py and config thresholds. Added tests/test_iter17_review.py with 20 tests: 18 pass and 2 are strict-xfail, each recording a real bug. Full suite: 151 passed, 2 xfailed. Search-tab fix confirmed: in every tab, with no server, a real server or a missing server, pages 0/1/50, rows with None/empty/150-char names and subzones, 60 rows with duplicate names, and empty data, every Select stays within Discord limits (1-25 options, labels <=100 chars) and to_components() works. TabButton defers first, reuses view.data without an API call, falls back to API_GET when there is no view data, and sends an ephemeral 'Couldn't open search' followup on HTTPException. The '__none__' placeholder defers and does nothing. Test Alert works for unset channel, channel not found, Forbidden, generic error, success with role ping, and success without a role (no double spaces). Thresholds default to 24/12/2h with reminders every 60 min; env overrides work, including whitespace values and a fallback for invalid values; 0 turns reminders off. Reminders: no re-ping before the interval; a re-ping after it, labelled RAN OUT at 0 days and CRITICAL above 0; nothing sent when the channel is missing; pinged_at is refreshed after each reminder; LOW and VERY LOW never get reminders; resolving still edits the message with the refuel user and clears state. /oao_find calls every source on every SERVER, matches case-insensitively, ignores blank queries, and survives exceptions, None payloads and non-dict rows; embed fields stay within 10 lines and 1024 chars.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "cogs/find.py build_find_embed", "issue": "The embed title f'Search: \"{query}\"' is not truncated. Discord slash string options allow up to 6000 chars, so a query longer than about 245 chars makes the title exceed 256 and the followup.send fails with 400. The user is left with a deferred 'thinking' response that never resolves. Recorded by test_find_embed_title_within_limit (strict xfail). Fix: title=f'Search: \"{query[:200]}\"', or set max_length on the query param with app_commands.Range[str, 1, 100]."},
+      {"endpoint": "cogs/generators.py _options (ServerSelect/SubzoneSelect)", "issue": "The lead option value 'ALL' is not added to `seen`. A server or subzone literally named 'ALL' (or 'all' typed by a user) creates a duplicate option value, and Discord rejects the whole view. This is the same class of failure as the original Search-tab bug. Recorded by test_lead_value_collision (strict xfail). Fix: seed seen with {lead.value} when lead is given, or use a sentinel lead value such as '__all__'."},
+      {"endpoint": "cogs/alerts.py escalation LOW->VERY_LOW->CRITICAL", "issue": "When the new severity uses the same channel, the existing message is edited in place. Discord does not send mention notifications on edits, so the role is not pinged when a generator becomes CRITICAL. pinged_at is also reset, so the first real ping comes REMINDER_INTERVAL_MIN (60 min) later, and the CRITICAL window is only 2h. Fix: when escalating to CRITICAL, or to any higher severity, send a new message (or a reply) with the role mention instead of only editing."},
+      {"endpoint": "cogs/generators.py TabButton", "issue": "Only discord.HTTPException is caught. A TypeError or ValueError from build_embed or MainView (e.g. a row with days=None) leaves the deferred click with no feedback. Consider catching Exception and sending an ephemeral followup."},
+      {"endpoint": "config._env_float", "issue": "Accepts negative, 'nan' and 'inf' values, and does not check that LOW >= VERY_LOW >= CRITICAL. A misconfigured env silently breaks classify()."},
+      {"endpoint": "generators CriticalButton / build_embed", "issue": "The display thresholds are out of step with alerts: CRITICAL_DAYS=5, LOW_DAYS=10, and CriticalButton uses <=1 day, while alerts use CRITICAL 2h, VERY LOW 12h and LOW 24h. A generator shown as 'CRITICAL' on the dashboard may not be alerting. This could be intentional, but it confuses users."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/discord-bot/tests/test_iter17_review.py", "/app/discord-bot/tests/test_new_features.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Truncate the /oao_find embed title, or cap the query length with app_commands.Range. Then remove the xfail on test_find_embed_title_within_limit.",
+    "Reserve the lead option value in _options (seen.add(lead.value)). Then remove the xfail on test_lead_value_collision.",
+    "Send a fresh message with the role ping when an alert escalates to CRITICAL, instead of only editing.",
+    "Optional: broaden the TabButton exception handling; validate threshold env values."
+  ],
+  "critical_code_review_comments": [
+    "generators.py is 1118 lines; split it into views, modals and buttons modules.",
+    "Duplicate generator names on different servers collapse into one option in SearchSelect/GeneratorSelect, and _action_view picks the first server's row. Users can't reach the second one from the select.",
+    "MainView layout check: auto row placement fits all items (the Prev/Next buttons go into row 0 next to the tabs). Adding any more items to the dashboard tab with a server filter will raise ValueError, because row 4 is used by the Refresh and Back buttons."
+  ],
+  "updated_files": ["/app/discord-bot/tests/test_iter17_review.py"],
+  "success_rate": {"backend": "100% of the requested features verified; 2 strict-xfail edge-case bugs recorded (151 passed, 2 xfailed)", "frontend": "N/A"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/discord-bot && python -m pytest -q -p no:warnings tests. test_iter17_review.py has 2 strict xfails (find title length, 'ALL' lead collision); flip them to normal tests once fixed. The threshold test reloads config with monkeypatched env and restores it afterwards.",
+  "rca of the issue": "Search tab: SubzoneSelect built one option per distinct subzone with no cap (more than 25), and duplicate generator names produced duplicate option values. Discord rejected the edit, and because the old handler didn't defer, the click timed out with 'didn't respond in time'. Now fixed by _options (unique, non-empty, 100-char truncation, cap of 25) and by TabButton deferring first."
+}

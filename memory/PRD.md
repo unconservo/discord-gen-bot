@@ -69,9 +69,15 @@ and a new Ratholes management feature (lat/lon + image upload).
   server/subzone filters. Same defer-first fix on search-result jump, Delete buttons
   (dino/spam/rathole), rathole Upload Image.
 
+### 2026-11 — Search tab root cause + 4 features
+- Search tab failure root cause: subzone filter listed every subzone (>25) and duplicate
+  generator names -> Discord rejected the menu. All generator selects now unique/<=25.
+- Test Alert button (Generators -> Tools), alert thresholds 24h/12h/2h (env overridable),
+  hourly CRITICAL/RAN OUT reminder pings (ALERT_REMINDER_MINUTES), /oao_find global search
+  (cogs/find.py). 153 tests pass.
+
 ## Prioritised Backlog
 ### P1
-- `/oao_find` global search across TPs, ratholes, spam zones
 - `/oao_version` command (bot version + loaded cogs)
 
 ### P2 / Future (no active requests)

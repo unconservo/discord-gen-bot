@@ -76,7 +76,7 @@ def _line(section: str, server: str, row: dict) -> str:
 def build_find_embed(query: str, found: Dict[str, List[Tuple[str, dict]]]) -> discord.Embed:
     total = sum(len(v) for v in found.values())
     embed = discord.Embed(
-        title=f'Search: "{query}"',
+        title=f'Search: "{query[:200]}"',
         description=f"{total} match(es) across all servers" if total else "No matches found.",
         color=0x3498DB if total else 0x95A5A6,
     )

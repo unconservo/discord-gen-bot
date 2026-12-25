@@ -193,7 +193,7 @@ def _options(
 ) -> List[discord.SelectOption]:
     """Discord-safe options: unique, non-empty, <=100 chars, <=25 total."""
     out: List[discord.SelectOption] = [lead] if lead else []
-    seen = set()
+    seen = {lead.value} if lead else set()
     for v in values:
         v = str(v or "").strip()[:100]
         if not v or v in seen:
