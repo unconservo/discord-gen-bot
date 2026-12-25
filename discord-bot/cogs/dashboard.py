@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import discord
@@ -9,7 +10,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from api_client import api_client
-from config import API_RATHOLES, API_SERVER_SUMMARY, DASHBOARD_CHANNEL_ID, DASHBOARD_REFRESH_INTERVAL_MIN, SERVERS
+from config import API_GET, API_RATHOLES, API_SERVER_SUMMARY, DASHBOARD_CHANNEL_ID, DASHBOARD_REFRESH_INTERVAL_MIN, SERVERS
 from cogs.dinos import DinoFeedMenuButton
 from cogs.generators import GeneratorsMenuButton, refresh_dashboard
 from cogs.ratholes import RatholeMenuButton
@@ -70,13 +71,22 @@ class ServerButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        from cogs.stats import count_generators  # lazy - avoid import cycle
+
         await interaction.response.defer()
-        summary = await api_client.get(API_SERVER_SUMMARY, {"server": self.server})
+        summary, ratholes_data, gens_raw = await asyncio.gather(
+            api_client.get(API_SERVER_SUMMARY, {"server": self.server}),
+            api_client.get(API_RATHOLES, {"server": self.server}),
+            api_client.get(API_GET),
+        )
         if not isinstance(summary, dict):
             summary = {}
+        # Count generators in the bot (fuel counts down from last refuel), so this
+        # matches alerts / planner. PHP summary is only a fallback.
+        counts = count_generators(gens_raw, self.server)
+        if counts and counts["generators"]:
+            summary = {**summary, **counts}
 
-        # Count ratholes independently — server_summary.php doesn't include them.
-        ratholes_data = await api_client.get(API_RATHOLES, {"server": self.server})
         rathole_count = len(ratholes_data) if isinstance(ratholes_data, list) else 0
 
         # If BOTH calls came back empty, the backend is unreachable — bail
@@ -103,7 +113,8 @@ class ServerButton(discord.ui.Button):
             name="Generators",
             value=(
                 f"Total: {summary.get('generators', 0)}\n"
-                f"Critical: {summary.get('critical', 0)}\n"
+                + (f"Ran out: {summary['ran_out']}\n" if summary.get("ran_out") else "")
+                + f"Critical: {summary.get('critical', 0)}\n"
                 f"Low: {summary.get('low', 0)}\n"
                 f"Healthy: {summary.get('healthy', 0)}"
             ),

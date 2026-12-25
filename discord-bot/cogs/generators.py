@@ -107,11 +107,10 @@ def build_embed(
 
     total_pages = max(1, (len(data) - 1) // PER_PAGE + 1)
 
-    critical_count = sum(1 for g in data if float(g["days"]) <= CRITICAL_DAYS)
-    low_count = sum(
-        1 for g in data if CRITICAL_DAYS < float(g["days"]) <= LOW_DAYS
-    )
-    healthy_count = sum(1 for g in data if float(g["days"]) > LOW_DAYS)
+    left = [effective_days(float(g["days"]), g.get("updated_at")) for g in data]
+    critical_count = sum(1 for d in left if d <= CRITICAL_DAYS)
+    low_count = sum(1 for d in left if CRITICAL_DAYS < d <= LOW_DAYS)
+    healthy_count = sum(1 for d in left if d > LOW_DAYS)
 
     embed.set_footer(
         text=(

@@ -32,6 +32,24 @@ from utils import effective_days
 log = logging.getLogger(__name__)
 
 
+def count_generators(raw, server: str):
+    """Time-aware counts for one server from the generator list, or None if unavailable."""
+    if not isinstance(raw, list):
+        return None
+    counts = {"generators": 0, "critical": 0, "low": 0, "healthy": 0, "ran_out": 0}
+    for g in raw:
+        if not isinstance(g, dict) or str(g.get("server")) != str(server):
+            continue
+        try:
+            remaining = effective_days(float(g["days"]), g.get("updated_at"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        counts["generators"] += 1
+        counts[_classify_gen(remaining)] += 1
+        counts["ran_out"] += remaining <= 0
+    return counts
+
+
 def _classify_gen(days: float) -> str:
     from config import CRITICAL_DAYS, LOW_DAYS  # local import to avoid cycles
     if days <= CRITICAL_DAYS:
