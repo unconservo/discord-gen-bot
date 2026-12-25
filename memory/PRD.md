@@ -94,6 +94,12 @@ and a new Ratholes management feature (lat/lon + image upload).
   WEEKLY_CHANNEL_ID (fallback STATS->ALERT->LOG). Embeds kept under Discord size limits.
 - 199 tests pass (iteration_18).
 
+### 2026-12 — Planner refuel dropdown + leaderboard shoutout
+- Planner posts (/oao_planner + weekly) carry a persistent dropdown (custom_id
+  oao:planner:pick, re-registered on startup) -> pick generator -> Refuel/Subzone/... actions.
+- Log lines now end with "(id:<user id>)"; weekly post adds a congratulations message
+  tagging top refueller(s) (ties supported; older lines without id show bold name).
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

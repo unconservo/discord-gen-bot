@@ -254,3 +254,100 @@ def test_tools_tab_has_stale_button():
     v = MainView([], 0, "tools")
     assert any(isinstance(c, StaleButton) for c in v.children)
     v.to_components()
+
+
+# ---------------------------------------------------------------- planner picker + shoutout
+def test_planner_pick_options_and_persistence():
+    from cogs.reports import PlannerPick, PlannerView, _planner_kwargs
+
+    rows = [({"name": "Out", "server": "2491"}, 0), ({"name": "Soon", "server": "2175"}, 1.5),
+            ({"name": "Out", "server": "2491"}, 0)]
+    p = PlannerPick(rows)
+    assert [o.value for o in p.options] == ["Out", "Soon"]
+    assert p.options[0].description == "Server 2491 - OUT NOW"
+    assert "1d 12h left" in p.options[1].description
+    assert p.custom_id == "oao:planner:pick"
+    assert PlannerView().is_persistent()
+    assert _planner_kwargs([]) == {}
+    assert len(PlannerPick([({"name": f"g{i}", "server": "1"}, 1) for i in range(40)]).options) == 25
+
+
+@pytest.mark.asyncio
+async def test_planner_pick_opens_refuel_actions_with_fresh_data():
+    from cogs import reports
+    from cogs.generators import ActionView
+
+    p = reports.PlannerPick()
+    p._values = ["Gen A"]
+    i = _i()
+    data = [{"name": "Gen A", "server": "2491", "days": 2, "updated_at": None}]
+    with patch.object(reports, "_generators", new=AsyncMock(return_value=data)):
+        await p.callback(i)
+    args, kw = i.followup.send.call_args
+    assert "2d 0h left" in args[0] and isinstance(kw["view"], ActionView)
+
+    p._values = ["Deleted Gen"]
+    i = _i()
+    with patch.object(reports, "_generators", new=AsyncMock(return_value=data)):
+        await p.callback(i)
+    assert "couldn't be found" in i.followup.send.call_args.args[0]
+
+
+def test_shoutout_tags_winner_and_handles_ties():
+    from collections import Counter
+
+    from cogs.reports import refuel_user_ids, shoutout_text
+
+    lines = ["[log] bob -> UPDATE -> G [1] -> 1.0d (id:111)", "[log] amy -> UPDATE -> G [1] -> 1.0d"]
+    ids = refuel_user_ids(lines)
+    assert ids == {"bob": 111}
+    assert "<@111>" in shoutout_text(Counter({"bob": 5, "amy": 2}), ids)
+    tie = shoutout_text(Counter({"bob": 3, "amy": 3}), ids)
+    assert "**amy** and <@111>" in tie and "Top refuellers" in tie
+    assert shoutout_text(Counter(), {}) is None
+
+
+@pytest.mark.asyncio
+async def test_log_line_carries_user_id_and_still_parses():
+    from cogs.logging_cog import LoggingCog
+    from cogs.reports import count_refuels, refuel_user_ids
+
+    ch = MagicMock(spec=discord.TextChannel)
+    ch.send = AsyncMock()
+    bot = MagicMock()
+    bot.get_channel.return_value = ch
+    cog = LoggingCog(bot)
+    class _User:
+        id = 42
+
+        def __str__(self):
+            return "zed"
+
+    user = _User()
+    await cog.log_action(user, "UPDATE", "Gen A", "2491", "30.0d")
+    line = ch.send.call_args.args[0]
+    assert line.endswith("(id:42)")
+    assert count_refuels([line]) == {"zed": 1} and refuel_user_ids([line]) == {"zed": 42}
+
+
+@pytest.mark.asyncio
+async def test_weekly_post_attaches_picker_and_sends_shoutout():
+    from cogs import reports
+
+    ch = MagicMock(spec=discord.TextChannel)
+    ch.send = AsyncMock()
+    bot = MagicMock()
+    bot.get_channel.return_value = ch
+    cog = reports.ReportsCog.__new__(reports.ReportsCog)
+    cog.bot = bot
+    data = [{"name": "Gen A", "server": "2491", "days": 1, "updated_at": None}]
+    texts = ["[log] bob -> UPDATE -> Gen A [2491] -> 1.0d (id:7)"]
+    with patch.object(reports, "_generators", new=AsyncMock(return_value=data)), \
+            patch.object(reports, "_log_texts", new=AsyncMock(return_value=texts)), \
+            patch.object(reports, "weekly_channel_id", return_value=5), \
+            patch.object(reports, "WEEKLY_POST_WEEKDAY", now_utc().weekday()):
+        await reports.ReportsCog.weekly_post.coro(cog)
+    first, second = ch.send.call_args_list
+    assert isinstance(first.kwargs["view"], reports.PlannerView)
+    assert "<@7>" in second.args[0]
+    assert second.kwargs["allowed_mentions"].users is True

@@ -44,8 +44,10 @@ class LoggingCog(commands.Cog):
             return
 
         value_text = f" -> {value}" if value is not None else ""
+        uid = getattr(user, "id", None)
+        id_text = f" (id:{uid})" if uid else ""  # lets reports tag the user later
         try:
-            await ch.send(f"[log] {user} -> {action} -> {name} [{server}]{value_text}")
+            await ch.send(f"[log] {user} -> {action} -> {name} [{server}]{value_text}{id_text}")
         except discord.DiscordException as e:
             log.warning("Failed to send log message: %s", e)
 
