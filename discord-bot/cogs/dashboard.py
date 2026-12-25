@@ -144,10 +144,11 @@ class ServerSelectionView(discord.ui.View):
         for server in SERVERS:
             self.add_item(ServerButton(server))
         from cogs.find import FindButton  # lazy - avoid circular import
-        from cogs.reports import PlannerButton
+        from cogs.reports import LeaderboardButton, PlannerButton
 
         self.add_item(FindButton())
         self.add_item(PlannerButton())
+        self.add_item(LeaderboardButton())
 
 
 class ServerMenuView(discord.ui.View):
@@ -167,6 +168,9 @@ class ServerMenuView(discord.ui.View):
         self.add_item(RatholeMenuButton(server))
         self.add_item(SpamMenuButton(server))
         self.add_item(ZonesMenuButton(server))
+        from cogs.reports import PlannerButton  # lazy - avoid circular import
+
+        self.add_item(PlannerButton(server))
         self.add_item(HomeButton())
 
 

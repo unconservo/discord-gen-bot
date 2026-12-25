@@ -371,3 +371,44 @@ async def test_home_screen_planner_button():
     kw = i.followup.send.call_args.kwargs
     assert kw["ephemeral"] is True and isinstance(kw["view"], reports.PlannerView)
     assert "Refuel planner" in kw["embed"].title
+
+
+@pytest.mark.asyncio
+async def test_server_menu_planner_shows_only_that_server():
+    from cogs import reports
+    from cogs.dashboard import ServerMenuView
+
+    with patch("cogs.zones.warm"):
+        v = ServerMenuView("2491")
+    v.to_components()
+    assert v.is_persistent()
+    btn = next(c for c in v.children if isinstance(c, reports.PlannerButton))
+    assert btn.custom_id == "oao:menu:planner:2491"
+    data = [{"name": "Mine", "server": "2491", "days": 1, "updated_at": None},
+            {"name": "Theirs", "server": "2175", "days": 1, "updated_at": None}]
+    i = _i()
+    with patch.object(reports, "_generators", new=AsyncMock(return_value=data)):
+        await btn.callback(i)
+    kw = i.followup.send.call_args.kwargs
+    text = " ".join(f.value for f in kw["embed"].fields)
+    assert "Mine" in text and "Theirs" not in text and "Server 2491" in kw["embed"].title
+    assert [o.value for o in kw["view"].children[0].options] == ["Mine"]
+
+
+@pytest.mark.asyncio
+async def test_home_screen_leaderboard_button():
+    from collections import Counter
+
+    from cogs import reports
+    from cogs.dashboard import ServerSelectionView
+
+    v = ServerSelectionView()
+    v.to_components()
+    btn = next(c for c in v.children if isinstance(c, reports.LeaderboardButton))
+    assert btn.custom_id == "oao:nav:leaderboard"
+    i = _i()
+    i.client = MagicMock()
+    with patch.object(reports, "read_refuel_log", new=AsyncMock(return_value=Counter({"bob": 2}))):
+        await btn.callback(i)
+    kw = i.followup.send.call_args.kwargs
+    assert kw["ephemeral"] is True and "bob" in kw["embed"].description

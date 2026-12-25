@@ -102,6 +102,8 @@ and a new Ratholes management feature (lat/lon + image upload).
 
 - 2026-12: Persistent "Planner" button (oao:nav:planner) on the home dashboard, private result + refuel dropdown.
 
+- 2026-12: Per-server Planner button in each server menu (oao:menu:planner:{server}); Leaderboard button (oao:nav:leaderboard) on home.
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

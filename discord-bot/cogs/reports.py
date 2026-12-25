@@ -102,15 +102,22 @@ def build_stale_embed(stale: List[Tuple[dict, Optional[float]]], days: float = S
 
 
 # ------------------------------------------------------------------ planner
-def plan(data: List[dict], horizon: float = PLANNER_DAYS) -> List[Tuple[dict, float]]:
+def plan(
+    data: List[dict], horizon: float = PLANNER_DAYS, server: Optional[str] = None
+) -> List[Tuple[dict, float]]:
+    if server:
+        data = [g for g in data if str(g.get("server")) == str(server)]
     rows = [(g, r) for g in data if (r := _remaining(g)) is not None and r <= horizon]
     rows.sort(key=lambda x: x[1])
     return rows
 
 
-def build_planner_embed(rows: List[Tuple[dict, float]], horizon: float = PLANNER_DAYS) -> discord.Embed:
+def build_planner_embed(
+    rows: List[Tuple[dict, float]], horizon: float = PLANNER_DAYS, server: Optional[str] = None
+) -> discord.Embed:
+    where = f" - Server {server}" if server else ""
     embed = discord.Embed(
-        title=f"Refuel planner - next {horizon:g} days",
+        title=f"Refuel planner{where} - next {horizon:g} days",
         color=0xE74C3C if rows else 0x2ECC71,
     )
     if not rows:
@@ -252,17 +259,36 @@ def _planner_kwargs(rows: List[Tuple[dict, float]]) -> dict:
 
 
 class PlannerButton(discord.ui.Button):
-    """Persistent 'Planner' button on the home screen (only the clicker sees the result)."""
+    """Persistent 'Planner' button: all servers on home, one server in a server menu."""
 
-    def __init__(self) -> None:
-        super().__init__(label="Planner", style=discord.ButtonStyle.primary, custom_id="oao:nav:planner")
+    def __init__(self, server: Optional[str] = None) -> None:
+        super().__init__(
+            label="Planner",
+            style=discord.ButtonStyle.primary,
+            custom_id=f"oao:menu:planner:{server}" if server else "oao:nav:planner",
+        )
+        self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        rows = plan(await _generators())
+        rows = plan(await _generators(), server=self.server)
         await interaction.followup.send(
-            embed=build_planner_embed(rows), ephemeral=True, **_planner_kwargs(rows)
+            embed=build_planner_embed(rows, server=self.server),
+            ephemeral=True,
+            **_planner_kwargs(rows),
         )
+
+
+class LeaderboardButton(discord.ui.Button):
+    """Persistent 'Leaderboard' button on the home screen (private result)."""
+
+    def __init__(self) -> None:
+        super().__init__(label="Leaderboard", style=discord.ButtonStyle.primary, custom_id="oao:nav:leaderboard")
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        counts = await read_refuel_log(interaction.client)
+        await interaction.followup.send(embed=build_leaderboard_embed(counts), ephemeral=True)
 
 
 def weekly_channel_id() -> int:
