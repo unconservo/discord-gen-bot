@@ -144,8 +144,10 @@ class ServerSelectionView(discord.ui.View):
         for server in SERVERS:
             self.add_item(ServerButton(server))
         from cogs.find import FindButton  # lazy - avoid circular import
+        from cogs.reports import PlannerButton
 
         self.add_item(FindButton())
+        self.add_item(PlannerButton())
 
 
 class ServerMenuView(discord.ui.View):

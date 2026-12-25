@@ -100,6 +100,8 @@ and a new Ratholes management feature (lat/lon + image upload).
 - Log lines now end with "(id:<user id>)"; weekly post adds a congratulations message
   tagging top refueller(s) (ties supported; older lines without id show bold name).
 
+- 2026-12: Persistent "Planner" button (oao:nav:planner) on the home dashboard, private result + refuel dropdown.
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

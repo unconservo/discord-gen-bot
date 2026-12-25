@@ -251,6 +251,20 @@ def _planner_kwargs(rows: List[Tuple[dict, float]]) -> dict:
     return {"view": PlannerView(rows)} if rows else {}
 
 
+class PlannerButton(discord.ui.Button):
+    """Persistent 'Planner' button on the home screen (only the clicker sees the result)."""
+
+    def __init__(self) -> None:
+        super().__init__(label="Planner", style=discord.ButtonStyle.primary, custom_id="oao:nav:planner")
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        rows = plan(await _generators())
+        await interaction.followup.send(
+            embed=build_planner_embed(rows), ephemeral=True, **_planner_kwargs(rows)
+        )
+
+
 def weekly_channel_id() -> int:
     return WEEKLY_CHANNEL_ID or STATS_CHANNEL_ID or ALERT_CHANNEL_ID or LOG_CHANNEL_ID
 

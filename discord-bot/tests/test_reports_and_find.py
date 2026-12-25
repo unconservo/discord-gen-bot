@@ -351,3 +351,23 @@ async def test_weekly_post_attaches_picker_and_sends_shoutout():
     assert isinstance(first.kwargs["view"], reports.PlannerView)
     assert "<@7>" in second.args[0]
     assert second.kwargs["allowed_mentions"].users is True
+
+
+@pytest.mark.asyncio
+async def test_home_screen_planner_button():
+    from cogs import reports
+    from cogs.dashboard import ServerSelectionView
+
+    v = ServerSelectionView()
+    assert v.is_persistent()
+    v.to_components()
+    btn = next(c for c in v.children if isinstance(c, reports.PlannerButton))
+    assert btn.custom_id == "oao:nav:planner"
+    i = _i()
+    data = [{"name": "Gen A", "server": "2491", "days": 1, "updated_at": None}]
+    with patch.object(reports, "_generators", new=AsyncMock(return_value=data)):
+        await btn.callback(i)
+    i.response.defer.assert_awaited()
+    kw = i.followup.send.call_args.kwargs
+    assert kw["ephemeral"] is True and isinstance(kw["view"], reports.PlannerView)
+    assert "Refuel planner" in kw["embed"].title
