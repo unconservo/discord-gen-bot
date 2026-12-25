@@ -63,6 +63,12 @@ and a new Ratholes management feature (lat/lon + image upload).
 - Startup log reports each channel OK/NOT FOUND; missing alert channel logs a WARNING.
 - "RAN OUT" label when a generator hits 0.
 
+### 2026-11 — "Didn't respond in time" fix
+- Generators tab buttons (Dashboard/Search/Tools) re-fetched all generators before
+  answering Discord (>3s on slow PHP). Now defer first, reuse loaded data, keep
+  server/subzone filters. Same defer-first fix on search-result jump, Delete buttons
+  (dino/spam/rathole), rathole Upload Image.
+
 ## Prioritised Backlog
 ### P1
 - `/oao_find` global search across TPs, ratholes, spam zones

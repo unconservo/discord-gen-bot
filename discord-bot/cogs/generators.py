@@ -470,6 +470,7 @@ class SearchResultSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         gen_name = self.values[0]
+        await interaction.response.defer()
         data = await api_client.get(API_GET)
         if not isinstance(data, list):
             data = []
@@ -479,7 +480,7 @@ class SearchResultSelect(discord.ui.Select):
         )
         page = index // PER_PAGE
 
-        await interaction.response.edit_message(
+        await interaction.edit_original_response(
             content=f"Jumped to: {gen_name}",
             embed=build_embed(data, page, self.server_filter, highlight=gen_name),
             view=MainView(data, page, "dashboard", self.server_filter),
@@ -911,10 +912,19 @@ class TabButton(discord.ui.Button):
         self.tab = tab
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        data = await api_client.get(API_GET)
-        await interaction.response.edit_message(
-            embed=build_embed(data, 0, None, None),
-            view=MainView(data, 0, self.tab, None, None),
+        # Respond first: Discord fails the click if nothing answers within 3s.
+        await interaction.response.defer()
+        view = self.view
+        server = getattr(view, "server_filter", None)
+        subzone = getattr(view, "subzone_filter", None)
+        data = getattr(view, "data", None)
+        if not isinstance(data, list):
+            data = await api_client.get(API_GET)
+            if not isinstance(data, list):
+                data = []
+        await interaction.edit_original_response(
+            embed=build_embed(data, 0, server, subzone),
+            view=MainView(data, 0, self.tab, server, subzone),
         )
 
 

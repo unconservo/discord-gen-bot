@@ -83,8 +83,9 @@ class DeleteDinoFeedSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         tp_id = int(self.values[0])
         row = next(r for r in self.records if int(r["id"]) == tp_id)
+        await interaction.response.defer(ephemeral=True)
         await api_client.get(API_DELETE_DINO_FEED, {"id": tp_id})
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Deleted: {row['tp_name']}", ephemeral=True
         )
 
@@ -159,13 +160,12 @@ class DeleteDinoFeedButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
         data = await api_client.get(API_DINO_FEED, {"server": self.server})
         if not data:
-            await interaction.response.send_message(
-                "No TP records found", ephemeral=True
-            )
+            await interaction.followup.send("No TP records found", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select TP to delete",
             view=DeleteDinoFeedSelectView(data),
             ephemeral=True,

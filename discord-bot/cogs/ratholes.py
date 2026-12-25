@@ -314,6 +314,7 @@ class DeleteRatholeSelect(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
+        await interaction.response.defer(ephemeral=True)
         await api_client.get(
             API_DELETE_RATHOLE,
             {"server": self.server, "rathole_name": name},
@@ -321,7 +322,7 @@ class DeleteRatholeSelect(discord.ui.Select):
         logger = getattr(interaction.client, "log_action", None)
         if logger:
             await logger(interaction.user, "RATHOLE_DELETE", name, self.server)
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Deleted rathole **{name}**.", ephemeral=True
         )
 
@@ -398,11 +399,12 @@ class DeleteRatholeButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
         records = await _fetch_ratholes(self.server)
         if not records:
-            await interaction.response.send_message("No ratholes found.", ephemeral=True)
+            await interaction.followup.send("No ratholes found.", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select rathole to delete",
             view=DeleteRatholeSelectView(self.server, records),
             ephemeral=True,
@@ -415,13 +417,12 @@ class UploadImageButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
         records = await _fetch_ratholes(self.server)
         if not records:
-            await interaction.response.send_message(
-                "No ratholes yet - add one first.", ephemeral=True
-            )
+            await interaction.followup.send("No ratholes yet - add one first.", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select rathole to attach an image to",
             view=UploadImageSelectView(self.server, records),
             ephemeral=True,

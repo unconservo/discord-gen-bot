@@ -120,8 +120,9 @@ class DeleteZoneSelect(discord.ui.Select):
     async def callback(self, interaction: discord.Interaction) -> None:
         zone_id = int(self.values[0])
         row = next(r for r in self.records if int(r["id"]) == zone_id)
+        await interaction.response.defer(ephemeral=True)
         await api_client.get(API_DELETE_SPAM_ZONE, {"id": zone_id})
-        await interaction.response.send_message(
+        await interaction.followup.send(
             f"Deleted Zone: {row['zone_name']}", ephemeral=True
         )
 
@@ -196,11 +197,12 @@ class DeleteZoneButton(discord.ui.Button):
         self.server = server
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True)
         data = await api_client.get(API_SPAM_ZONES, {"server": self.server})
         if not data:
-            await interaction.response.send_message("No zones found", ephemeral=True)
+            await interaction.followup.send("No spam zones found", ephemeral=True)
             return
-        await interaction.response.send_message(
+        await interaction.followup.send(
             "Select zone to delete",
             view=DeleteZoneSelectView(data),
             ephemeral=True,
