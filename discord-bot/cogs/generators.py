@@ -212,6 +212,19 @@ def _server_of(data: List[dict], name: str) -> Optional[str]:
     )
 
 
+def _gen_summary(data: List[dict], name: str) -> str:
+    """'Name - 3d 4h left (Server 2491 - North)' for the action prompt."""
+    g = next((g for g in data or [] if g.get("name") == name), None)
+    if not g:
+        return name
+    try:
+        left = format_time(effective_days(float(g["days"]), g.get("updated_at")))
+    except (KeyError, TypeError, ValueError):
+        left = "?"
+    where = " - ".join(str(x) for x in (g.get("server"), g.get("subzone")) if x)
+    return f"**{name}** - {left} left" + (f" (Server {where})" if where else "")
+
+
 def _action_view(data: List[dict], name: str) -> "ActionView":
     subzone = next((g.get("subzone") for g in data or [] if g.get("name") == name), None)
     return ActionView(name, _server_of(data, name), subzone)
@@ -459,7 +472,7 @@ class JumpButton(discord.ui.Button):
             view=MainView(data, page, "dashboard", view.server_filter),
         )
         await interaction.followup.send(
-            f"{self.gen_name}",
+            _gen_summary(data, self.gen_name),
             view=_action_view(data, self.gen_name),
             ephemeral=True,
         )
@@ -500,7 +513,7 @@ class SearchResultSelect(discord.ui.Select):
             view=MainView(data, page, "dashboard", self.server_filter),
         )
         await interaction.followup.send(
-            f"{gen_name}", view=_action_view(data, gen_name), ephemeral=True
+            _gen_summary(data, gen_name), view=_action_view(data, gen_name), ephemeral=True
         )
 
 
@@ -671,7 +684,7 @@ class GeneratorSelect(discord.ui.Select):
             return
         data = getattr(self.view, "data", [])
         await interaction.response.send_message(
-            f"{name}", view=_action_view(data, name), ephemeral=True
+            _gen_summary(data, name), view=_action_view(data, name), ephemeral=True
         )
 
 
@@ -688,7 +701,7 @@ class SearchSelect(discord.ui.Select):
             await interaction.response.defer()
             return
         await interaction.response.send_message(
-            f"{name}", view=_action_view(self.data, name), ephemeral=True
+            _gen_summary(self.data, name), view=_action_view(self.data, name), ephemeral=True
         )
 
 
@@ -903,6 +916,9 @@ class ResetAlertsButton(discord.ui.Button):
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
         await state.clear_alerts()
+        from cogs.alerts import _last_reminder
+
+        _last_reminder.clear()
         await interaction.followup.send("Alerts reset", ephemeral=True)
 
 

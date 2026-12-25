@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import defaultdict
 from enum import Enum
-from typing import Optional
+from typing import Dict, List, Optional, Tuple
 
 import discord
 from discord.ext import commands, tasks
@@ -123,10 +124,8 @@ class AlertsCog(commands.Cog):
         if not isinstance(data, list):
             log.warning("check_alerts: unexpected API_GET payload type")
             return
-
         async with state.lock():
-            for g in data:
-                await self._process_row(g)
+            await self._process_rows(data)
 
     def _get_channel(self, server: str, alert_state: AlertState) -> Optional[discord.TextChannel]:
         channel_id = resolve_alert_channel_id(server, alert_state)
@@ -135,122 +134,130 @@ class AlertsCog(commands.Cog):
         ch = self.bot.get_channel(channel_id)
         return ch if isinstance(ch, discord.TextChannel) else None
 
-    async def _process_row(self, g: dict) -> None:
-        name = g.get("name")
-        if not name:
-            return
-        server = str(g.get("server", "Unknown"))
+    async def _send(self, server: str, worst: AlertState, text: str) -> bool:
+        channel = self._get_channel(server, worst)
+        if channel is None:
+            log.warning(
+                "Alert for server %s NOT sent: alert channel %s not found. Set "
+                "ALERT_CHANNEL_ID in Railway Variables and make sure the bot can "
+                "view + send messages there.",
+                server,
+                resolve_alert_channel_id(server, worst) or "(unset)",
+            )
+            return False
+        chunks = _chunks(text)
+        try:
+            for chunk in (c for c in chunks if c):
+                await channel.send(chunk)
+            return True
+        except discord.DiscordException as e:
+            log.warning("Failed to send alert for server %s: %s", server, e)
+            return False
 
-        # Use effective (timezone-safe, clamped) days — bug fix #6.
-        remaining_days = effective_days(float(g["days"]), g.get("updated_at"))
-        remaining_hours = remaining_days * 24
+    async def _process_rows(self, data: list) -> None:
+        """Classify every generator, then post ONE combined message per server."""
+        changed: Dict[str, List[Tuple[AlertState, str, float]]] = defaultdict(list)
+        resolved: Dict[str, List[Tuple[str, float]]] = defaultdict(list)
+        critical_now: Dict[str, List[Tuple[str, float]]] = defaultdict(list)
 
-        new_state = classify(remaining_hours)
-        prev = state.last_alerts.get(name)
-        prev_state: Optional[AlertState] = (
-            AlertState(prev["state"]) if prev else None
-        )
+        for g in data:
+            name = g.get("name") if isinstance(g, dict) else None
+            if not name:
+                continue
+            server = str(g.get("server", "Unknown"))
+            try:
+                days = effective_days(float(g["days"]), g.get("updated_at"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            new_state = classify(days * 24)
+            prev = state.last_alerts.get(name)
+            prev_state = AlertState(prev["state"]) if prev else None
 
-        if new_state == prev_state:
             if new_state == AlertState.CRITICAL:
-                await self._maybe_remind(name, server, remaining_days, prev)
-            return
+                critical_now[server].append((name, days))
+            if new_state == prev_state:
+                continue
+            if new_state == AlertState.HEALTHY:
+                if prev:
+                    resolved[server].append((name, days))
+                    state.last_alerts.pop(name, None)
+                continue
+            changed[server].append((new_state, name, days))
+            state.last_alerts[name] = {"state": new_state.value, "server": server}
 
-        # -----------------------------------------------------------------
-        # Escalation / de-escalation between alert states (still not healthy).
-        # -----------------------------------------------------------------
-        if new_state != AlertState.HEALTHY:
-            channel = self._get_channel(server, new_state)
-            if channel is None:
-                log.warning(
-                    "Alert for %s [%s] %s NOT sent: alert channel %s not found. "
-                    "Set ALERT_CHANNEL_ID in Railway Variables and make sure the "
-                    "bot can view + send messages in that channel.",
-                    name,
-                    server,
-                    new_state.value,
-                    resolve_alert_channel_id(server, new_state) or "(unset)",
-                )
-                return
+        now = time.monotonic()
+        for server, items in changed.items():
+            if await self._send(server, _worst(s for s, _, _ in items), _batch_text(server, items)):
+                if any(s == AlertState.CRITICAL for s, _, _ in items):
+                    _last_reminder[server] = now
 
-            role_id = SERVER_ROLES.get(server, DEFAULT_ROLE)
-            role_mention = f"<@&{role_id}>" if role_id else ""
-            text = _severity_message(
-                new_state, server, name, remaining_days, role_mention
+        for server, items in resolved.items():
+            lines = [
+                f"{n} ({format_time(d)}) - refuelled by **{state.last_refuel_user.pop(n, 'Unknown')}**"
+                for n, d in items
+            ]
+            await self._send(
+                server, AlertState.LOW, f"[ok] [{server}] Back to healthy:\n" + "\n".join(lines)
             )
 
-            # If an alert message already exists AND it lives in the same channel
-            # as the new severity, edit it in place. Otherwise send a fresh one
-            # in the new channel and let the old message stand — bug fix #5:
-            # do NOT send a "resolved" message for non-healthy transitions.
-            prev_msg = prev.get("message") if prev else None
-            if (
-                isinstance(prev_msg, discord.Message)
-                and prev_msg.channel.id == channel.id
-            ):
-                try:
-                    await prev_msg.edit(content=text)
-                    state.last_alerts[name] = {
-                        "state": new_state.value,
-                        "message": prev_msg,
-                        "pinged_at": time.monotonic(),
-                    }
-                    return
-                except discord.DiscordException as e:
-                    log.warning("Failed to edit alert for %s: %s", name, e)
-
-            try:
-                msg = await channel.send(text)
-                state.last_alerts[name] = {
-                    "state": new_state.value,
-                    "message": msg,
-                    "pinged_at": time.monotonic(),
-                }
-            except discord.DiscordException as e:
-                log.warning("Failed to send alert for %s: %s", name, e)
-            return
-
-        # -----------------------------------------------------------------
-        # Truly resolved (new_state == HEALTHY).
-        # -----------------------------------------------------------------
-        if prev:
-            user = state.last_refuel_user.get(name, "Unknown")
-            prev_msg = prev.get("message")
-            if isinstance(prev_msg, discord.Message):
-                try:
-                    await prev_msg.edit(
-                        content=(
-                            f"[ok] [{server}] {name} resolved by **{user}** "
-                            f"({format_time(remaining_days)})"
-                        )
-                    )
-                except discord.DiscordException as e:
-                    log.warning("Failed to edit resolved alert for %s: %s", name, e)
-
-            state.last_alerts.pop(name, None)
-            state.last_refuel_user.pop(name, None)
+        if REMINDER_INTERVAL_MIN > 0:
+            for server, items in critical_now.items():
+                if server in changed and any(n in {x[1] for x in changed[server]} for n, _ in items):
+                    continue  # just announced this round
+                if now - _last_reminder.get(server, 0.0) < REMINDER_INTERVAL_MIN * 60:
+                    continue
+                text = "Reminder: " + _batch_text(
+                    server, [(AlertState.CRITICAL, n, d) for n, d in items]
+                )
+                if await self._send(server, AlertState.CRITICAL, text):
+                    _last_reminder[server] = now
+        for server in list(_last_reminder):
+            if server not in critical_now:
+                _last_reminder.pop(server, None)
 
 
-    async def _maybe_remind(self, name: str, server: str, days: float, prev: dict) -> None:
-        """Re-ping while a generator stays CRITICAL / RAN OUT, every REMINDER_INTERVAL_MIN."""
-        if REMINDER_INTERVAL_MIN <= 0:
-            return
-        last = prev.get("pinged_at", 0.0)
-        if time.monotonic() - last < REMINDER_INTERVAL_MIN * 60:
-            return
-        channel = self._get_channel(server, AlertState.CRITICAL)
-        if channel is None:
-            return
-        role_id = SERVER_ROLES.get(server, DEFAULT_ROLE)
-        role_mention = f"<@&{role_id}>" if role_id else ""
-        text = "Reminder: " + _severity_message(
-            AlertState.CRITICAL, server, name, days, role_mention
-        )
-        try:
-            await channel.send(text)
-            prev["pinged_at"] = time.monotonic()
-        except discord.DiscordException as e:
-            log.warning("Failed to send reminder for %s: %s", name, e)
+_last_reminder: Dict[str, float] = {}
+_ORDER = [AlertState.CRITICAL, AlertState.VERY_LOW, AlertState.LOW]
+
+
+def _chunks(text: str, limit: int = 1900) -> List[str]:
+    """Split on newlines / ', ' so each Discord message stays under the limit."""
+    out: List[str] = []
+    cur = ""
+    for line in text.split("\n"):
+        for i, part in enumerate(line.split(", ")):
+            piece = part if i == 0 else ", " + part
+            sep = "\n" if i == 0 and cur else ""
+            if len(cur) + len(sep) + len(piece) > limit:
+                out.append(cur)
+                cur, sep, piece = "", "", piece.lstrip(", ")
+            cur += sep + piece
+    out.append(cur)
+    return [c for c in out if c]
+
+
+def _worst(states) -> AlertState:
+    states = set(states)
+    return next((s for s in _ORDER if s in states), AlertState.LOW)
+
+
+def _batch_text(server: str, items: List[Tuple[AlertState, str, float]]) -> str:
+    """'[!!] @role [2491] Generator alerts:' + one line per severity group."""
+    role_id = SERVER_ROLES.get(server, DEFAULT_ROLE)
+    mention = f"<@&{role_id}> " if role_id else ""
+    worst = _worst(s for s, _, _ in items)
+    icon = "[!!]" if worst == AlertState.CRITICAL else "[!]"
+    groups: Dict[str, List[str]] = defaultdict(list)
+    for st, name, days in sorted(items, key=lambda x: x[2]):
+        label = {AlertState.CRITICAL: "CRITICAL", AlertState.VERY_LOW: "VERY LOW"}.get(st, "LOW")
+        if days <= 0:
+            label = "RAN OUT"
+        groups[label].append(name if days <= 0 else f"{name} ({format_time(days)})")
+    lines = [f"{icon} {mention}[{server}] {len(items)} generator(s) need fuel:"]
+    for label in ("RAN OUT", "CRITICAL", "VERY LOW", "LOW"):
+        if groups.get(label):
+            lines.append(f"**{label}:** " + ", ".join(groups[label]))
+    return "\n".join(lines)
 
 
 async def send_test_alert(bot: commands.Bot, user) -> str:

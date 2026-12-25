@@ -76,6 +76,14 @@ and a new Ratholes management feature (lat/lon + image upload).
   hourly CRITICAL/RAN OUT reminder pings (ALERT_REMINDER_MINUTES), /oao_find global search
   (cogs/find.py). 153 tests pass.
 
+### 2026-12 — Alert batching + time-left on select
+- Selecting a generator now shows "Name - Xd Yh left (Server - subzone)".
+- Alerts/reminders/resolves combined into ONE message per server per check
+  (grouped RAN OUT / CRITICAL / VERY LOW / LOW), split under 2000 chars.
+- Investigated "all ran out": PHP rows show days=179, updated_at=2026-06-21 -> per bot
+  maths they hit 0 around 2026-12-17. Awaiting user confirmation of in-game fuel.
+- Deploy flow: Save to GitHub -> main; Railway Root Directory must be /discord-bot.
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

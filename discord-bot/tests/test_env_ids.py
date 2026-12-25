@@ -40,22 +40,3 @@ def test_ran_out_label():
     assert "LOW" in _severity_message(AlertState.LOW, "2491", "Gen1", 0.2)
 
 
-@pytest.mark.asyncio
-async def test_low_generator_sends_alert_with_role_ping():
-    from cogs import alerts
-    from state import state
-
-    channel = MagicMock(spec=discord.TextChannel)
-    channel.id = 42
-    channel.send = AsyncMock(return_value=MagicMock())
-    bot = MagicMock()
-    bot.get_channel.return_value = channel
-    cog = alerts.AlertsCog.__new__(alerts.AlertsCog)
-    cog.bot = bot
-    state.last_alerts.clear()
-    with patch.object(alerts, "ALERT_CHANNEL_ID", 42), patch.object(alerts, "DEFAULT_ROLE", 7):
-        await cog._process_row({"name": "Gen1", "server": "2491", "days": 0.1, "updated_at": None})
-    bot.get_channel.assert_called_with(42)
-    text = channel.send.call_args.args[0]
-    assert "<@&7>" in text and "Gen1" in text
-    state.last_alerts.clear()

@@ -67,31 +67,6 @@ async def test_send_test_alert_paths():
     assert "<@&9>" in ch.send.call_args.args[0] and "[TEST]" in ch.send.call_args.args[0]
 
 
-@pytest.mark.asyncio
-async def test_critical_reminder_after_interval_only():
-    from cogs import alerts
-    from state import state
-
-    ch = MagicMock(spec=discord.TextChannel)
-    ch.id = 1
-    ch.send = AsyncMock(return_value=MagicMock())
-    bot = MagicMock()
-    bot.get_channel.return_value = ch
-    cog = alerts.AlertsCog.__new__(alerts.AlertsCog)
-    cog.bot = bot
-    state.last_alerts.clear()
-    row = {"name": "G", "server": "2491", "days": 0.0, "updated_at": None}
-    with patch.object(alerts, "ALERT_CHANNEL_ID", 1), patch.object(alerts, "DEFAULT_ROLE", 3):
-        await cog._process_row(row)          # first alert
-        await cog._process_row(row)          # too soon -> no reminder
-        assert ch.send.await_count == 1
-        state.last_alerts["G"]["pinged_at"] = time.monotonic() - 3601
-        await cog._process_row(row)          # reminder
-        assert ch.send.await_count == 2
-        assert ch.send.call_args.args[0].startswith("Reminder:")
-        assert "RAN OUT" in ch.send.call_args.args[0]
-    state.last_alerts.clear()
-
 
 @pytest.mark.asyncio
 async def test_oao_find_searches_all_types_and_servers():

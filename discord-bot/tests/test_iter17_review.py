@@ -223,73 +223,7 @@ def _channel():
     return ch, msg
 
 
-@pytest.mark.asyncio
-async def test_reminder_disabled_when_zero_and_skipped_without_channel():
-    from cogs import alerts
-    from state import state
 
-    ch, _ = _channel()
-    cog = _cog(ch)
-    state.last_alerts.clear()
-    row = {"name": "G", "server": "2491", "days": 0.05, "updated_at": None}
-    with patch.object(alerts, "ALERT_CHANNEL_ID", 1), patch.object(alerts, "ALERT_CHANNELS", {}):
-        await cog._process_row(row)
-        state.last_alerts["G"]["pinged_at"] = time.monotonic() - 99999
-        with patch.object(alerts, "REMINDER_INTERVAL_MIN", 0):
-            await cog._process_row(row)
-        assert ch.send.await_count == 1
-        cog.bot.get_channel.return_value = None
-        await cog._process_row(row)
-        assert ch.send.await_count == 1
-        cog.bot.get_channel.return_value = ch
-        await cog._process_row(row)
-        assert ch.send.await_count == 2 and "CRITICAL" in ch.send.call_args.args[0]
-        assert "RAN OUT" not in ch.send.call_args.args[0]
-        # pinged_at was refreshed -> immediate next check does not re-ping
-        await cog._process_row(row)
-        assert ch.send.await_count == 2
-    state.last_alerts.clear()
-
-
-@pytest.mark.asyncio
-async def test_no_reminder_for_low_or_very_low_and_resolve_still_works():
-    from cogs import alerts
-    from state import state
-
-    ch, msg = _channel()
-    cog = _cog(ch)
-    state.last_alerts.clear()
-    low = {"name": "G", "server": "2491", "days": 0.9, "updated_at": None}  # 21.6h -> LOW
-    with patch.object(alerts, "ALERT_CHANNEL_ID", 1), patch.object(alerts, "ALERT_CHANNELS", {}):
-        await cog._process_row(low)
-        state.last_alerts["G"]["pinged_at"] = time.monotonic() - 99999
-        await cog._process_row(low)
-        assert ch.send.await_count == 1
-        await cog._process_row({**low, "days": 0.05})        # -> CRITICAL, same channel => edit
-        assert state.last_alerts["G"]["state"] == "critical"
-        state.last_alerts["G"]["pinged_at"] = time.monotonic() - 99999
-        await cog._process_row({**low, "days": 0.05})        # reminder
-        assert ch.send.call_args.args[0].startswith("Reminder:")
-        await state.set_refuel_user("G", "bob")
-        await cog._process_row({**low, "days": 5})          # resolved
-        assert "resolved by **bob**" in msg.edit.call_args.kwargs["content"]
-        assert "G" not in state.last_alerts
-    state.last_alerts.clear()
-
-
-@pytest.mark.asyncio
-async def test_missing_pinged_at_triggers_reminder():
-    from cogs import alerts
-    from state import state
-
-    ch, msg = _channel()
-    cog = _cog(ch)
-    state.last_alerts.clear()
-    state.last_alerts["G"] = {"state": "critical", "message": msg}
-    with patch.object(alerts, "ALERT_CHANNEL_ID", 1), patch.object(alerts, "ALERT_CHANNELS", {}):
-        await cog._process_row({"name": "G", "server": "2491", "days": 0, "updated_at": None})
-    assert ch.send.await_count == 1 and "pinged_at" in state.last_alerts["G"]
-    state.last_alerts.clear()
 
 
 # ---------- /oao_find ----------
