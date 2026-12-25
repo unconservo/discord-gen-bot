@@ -188,6 +188,23 @@ async def refresh_dashboard(bot: Optional[commands.Bot] = None) -> None:
 # =========================================================================
 # ACTION MODALS
 # =========================================================================
+def _options(
+    values, lead: Optional[discord.SelectOption] = None
+) -> List[discord.SelectOption]:
+    """Discord-safe options: unique, non-empty, <=100 chars, <=25 total."""
+    out: List[discord.SelectOption] = [lead] if lead else []
+    seen = set()
+    for v in values:
+        v = str(v or "").strip()[:100]
+        if not v or v in seen:
+            continue
+        seen.add(v)
+        out.append(discord.SelectOption(label=v, value=v))
+        if len(out) >= 25:
+            break
+    return out or [discord.SelectOption(label="No generators", value="__none__")]
+
+
 def _server_of(data: List[dict], name: str) -> Optional[str]:
     return next(
         (str(g.get("server")) for g in data or [] if g.get("name") == name and g.get("server")),
@@ -460,10 +477,7 @@ class SearchResultSelect(discord.ui.Select):
         end = start + PER_PAGE
         page_results = results[start:end]
 
-        options = [
-            discord.SelectOption(label=g["name"][:100], value=g["name"])
-            for g in page_results
-        ]
+        options = _options(g.get("name") for g in page_results)
         super().__init__(
             placeholder=f"Select Generator ({len(results)} found)", options=options
         )
@@ -589,8 +603,7 @@ class ServerSelect(discord.ui.Select):
         servers = sorted(
             {str(g.get("server")).strip() for g in data if g.get("server")}
         )
-        options = [discord.SelectOption(label="All Servers", value="ALL")]
-        options.extend(discord.SelectOption(label=s, value=s) for s in servers)
+        options = _options(servers, discord.SelectOption(label="All Servers", value="ALL"))
         super().__init__(placeholder="Filter by server...", options=options)
 
     async def callback(self, interaction: discord.Interaction) -> None:
@@ -617,9 +630,11 @@ class SubzoneSelect(discord.ui.Select):
                 and (not server_filter or str(g.get("server")) == str(server_filter))
             }
         )
-        options = [discord.SelectOption(label="All Subzones", value="ALL")]
-        options.extend(discord.SelectOption(label=s, value=s) for s in subzones)
-        super().__init__(placeholder="Filter by subzone...", options=options)
+        options = _options(subzones, discord.SelectOption(label="All Subzones", value="ALL"))
+        placeholder = "Filter by subzone..."
+        if len(subzones) > 24:
+            placeholder = "Too many subzones - pick a server first"
+        super().__init__(placeholder=placeholder, options=options)
 
     async def callback(self, interaction: discord.Interaction) -> None:
         view: "MainView" = self.view  # type: ignore[assignment]
@@ -645,13 +660,15 @@ class GeneratorSelect(discord.ui.Select):
         start = page * PER_PAGE
         end = start + PER_PAGE
         page_data = data[start:end]
-        options = [discord.SelectOption(label=g["name"]) for g in page_data]
-        if not options:
-            options = [discord.SelectOption(label="No generators")]
-        super().__init__(placeholder="Select generator", options=options)
+        super().__init__(
+            placeholder="Select generator", options=_options(g.get("name") for g in page_data)
+        )
 
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
+        if name == "__none__":
+            await interaction.response.defer()
+            return
         data = getattr(self.view, "data", [])
         await interaction.response.send_message(
             f"{name}", view=_action_view(data, name), ephemeral=True
@@ -660,14 +677,16 @@ class GeneratorSelect(discord.ui.Select):
 
 class SearchSelect(discord.ui.Select):
     def __init__(self, data: List[dict]) -> None:
-        options = [discord.SelectOption(label=g["name"]) for g in data]
-        if not options:
-            options = [discord.SelectOption(label="No generators")]
-        super().__init__(placeholder="Search generator...", options=options)
+        super().__init__(
+            placeholder="Search generator...", options=_options(g.get("name") for g in data)
+        )
         self.data = data
 
     async def callback(self, interaction: discord.Interaction) -> None:
         name = self.values[0]
+        if name == "__none__":
+            await interaction.response.defer()
+            return
         await interaction.response.send_message(
             f"{name}", view=_action_view(self.data, name), ephemeral=True
         )
@@ -887,6 +906,18 @@ class ResetAlertsButton(discord.ui.Button):
         await interaction.followup.send("Alerts reset", ephemeral=True)
 
 
+class TestAlertButton(discord.ui.Button):
+    def __init__(self) -> None:
+        super().__init__(label="Test Alert", style=discord.ButtonStyle.success)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        from cogs.alerts import send_test_alert
+
+        await interaction.response.defer(ephemeral=True)
+        result = await send_test_alert(interaction.client, interaction.user)
+        await interaction.followup.send(result, ephemeral=True)
+
+
 class HelpButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(label="Help")
@@ -897,7 +928,8 @@ class HelpButton(discord.ui.Button):
             "Generator Bot Help\n\n"
             "Dashboard -> Select -> Refuel/Delete\n"
             "Search -> Find / Critical / Show All\n"
-            "Tools -> Add / Undo / Backup / CSV / Reset\n\n"
+            "Tools -> Add / Undo / Backup / CSV / Reset / Test Alert\n"
+            "/oao_find <text> -> search everything on every server\n\n"
             "Alerts auto-track + resolve with user info."
         )
         await interaction.followup.send(msg, ephemeral=True)
@@ -922,10 +954,16 @@ class TabButton(discord.ui.Button):
             data = await api_client.get(API_GET)
             if not isinstance(data, list):
                 data = []
-        await interaction.edit_original_response(
-            embed=build_embed(data, 0, server, subzone),
-            view=MainView(data, 0, self.tab, server, subzone),
-        )
+        try:
+            await interaction.edit_original_response(
+                embed=build_embed(data, 0, server, subzone),
+                view=MainView(data, 0, self.tab, server, subzone),
+            )
+        except discord.HTTPException as e:
+            log.exception("Tab %s failed to render: %s", self.tab, e)
+            await interaction.followup.send(
+                f"Couldn't open {self.tab}: {e.text or e}", ephemeral=True
+            )
 
 
 # =========================================================================
@@ -1062,6 +1100,7 @@ class MainView(discord.ui.View):
             self.add_item(BackupButton())
             self.add_item(CSVButton())
             self.add_item(ResetAlertsButton())
+            self.add_item(TestAlertButton())
             self.add_item(HelpButton())
 
 

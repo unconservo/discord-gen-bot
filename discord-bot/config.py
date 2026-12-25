@@ -174,9 +174,20 @@ PER_PAGE: int = 15
 # =========================================================================
 # ALERT THRESHOLDS (in HOURS unless noted)
 # =========================================================================
-CRITICAL_HOURS: float = 1.0
-VERY_LOW_HOURS: float = 3.0
-LOW_HOURS: float = 6.0
+# Override in Railway Variables: ALERT_LOW_HOURS / ALERT_VERY_LOW_HOURS / ALERT_CRITICAL_HOURS.
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, "").strip() or default)
+    except ValueError:
+        return default
+
+
+LOW_HOURS: float = _env_float("ALERT_LOW_HOURS", 24.0)
+VERY_LOW_HOURS: float = _env_float("ALERT_VERY_LOW_HOURS", 12.0)
+CRITICAL_HOURS: float = _env_float("ALERT_CRITICAL_HOURS", 2.0)
+
+# Re-ping the role this often while a generator stays CRITICAL / RAN OUT. 0 = off.
+REMINDER_INTERVAL_MIN: float = _env_float("ALERT_REMINDER_MINUTES", 60.0)
 
 # Dashboard color thresholds (in DAYS, matches display logic).
 CRITICAL_DAYS: float = 5.0

@@ -14,6 +14,7 @@ Bug fixes:
 from __future__ import annotations
 
 import logging
+import time
 from enum import Enum
 from typing import Optional
 
@@ -29,6 +30,7 @@ from config import (
     CRITICAL_HOURS,
     DEFAULT_ROLE,
     LOW_HOURS,
+    REMINDER_INTERVAL_MIN,
     SERVER_ROLES,
     VERY_LOW_HOURS,
 )
@@ -150,7 +152,9 @@ class AlertsCog(commands.Cog):
         )
 
         if new_state == prev_state:
-            return  # no change, nothing to do
+            if new_state == AlertState.CRITICAL:
+                await self._maybe_remind(name, server, remaining_days, prev)
+            return
 
         # -----------------------------------------------------------------
         # Escalation / de-escalation between alert states (still not healthy).
@@ -189,6 +193,7 @@ class AlertsCog(commands.Cog):
                     state.last_alerts[name] = {
                         "state": new_state.value,
                         "message": prev_msg,
+                        "pinged_at": time.monotonic(),
                     }
                     return
                 except discord.DiscordException as e:
@@ -196,7 +201,11 @@ class AlertsCog(commands.Cog):
 
             try:
                 msg = await channel.send(text)
-                state.last_alerts[name] = {"state": new_state.value, "message": msg}
+                state.last_alerts[name] = {
+                    "state": new_state.value,
+                    "message": msg,
+                    "pinged_at": time.monotonic(),
+                }
             except discord.DiscordException as e:
                 log.warning("Failed to send alert for %s: %s", name, e)
             return
@@ -220,6 +229,53 @@ class AlertsCog(commands.Cog):
 
             state.last_alerts.pop(name, None)
             state.last_refuel_user.pop(name, None)
+
+
+    async def _maybe_remind(self, name: str, server: str, days: float, prev: dict) -> None:
+        """Re-ping while a generator stays CRITICAL / RAN OUT, every REMINDER_INTERVAL_MIN."""
+        if REMINDER_INTERVAL_MIN <= 0:
+            return
+        last = prev.get("pinged_at", 0.0)
+        if time.monotonic() - last < REMINDER_INTERVAL_MIN * 60:
+            return
+        channel = self._get_channel(server, AlertState.CRITICAL)
+        if channel is None:
+            return
+        role_id = SERVER_ROLES.get(server, DEFAULT_ROLE)
+        role_mention = f"<@&{role_id}>" if role_id else ""
+        text = "Reminder: " + _severity_message(
+            AlertState.CRITICAL, server, name, days, role_mention
+        )
+        try:
+            await channel.send(text)
+            prev["pinged_at"] = time.monotonic()
+        except discord.DiscordException as e:
+            log.warning("Failed to send reminder for %s: %s", name, e)
+
+
+async def send_test_alert(bot: commands.Bot, user) -> str:
+    """Post a sample alert to the alerts channel; return a status line for the clicker."""
+    channel_id = resolve_alert_channel_id("_default", AlertState.LOW)
+    if not channel_id:
+        return "ALERT_CHANNEL_ID is not set in Railway Variables - no alerts can be sent."
+    channel = bot.get_channel(channel_id)
+    if not isinstance(channel, discord.TextChannel):
+        return (
+            f"Alert channel {channel_id} not found. Check the ID and that the bot "
+            "can view that channel."
+        )
+    role_mention = f"<@&{DEFAULT_ROLE}>" if DEFAULT_ROLE else ""
+    try:
+        await channel.send(
+            f"[TEST] {role_mention} Test alert from **{user}** - alerts are working. "
+            f"(LOW <= {LOW_HOURS:g}h, VERY LOW <= {VERY_LOW_HOURS:g}h, "
+            f"CRITICAL <= {CRITICAL_HOURS:g}h)".replace("  ", " ")
+        )
+    except discord.Forbidden:
+        return f"Bot isn't allowed to send messages in {channel.mention}."
+    except discord.DiscordException as e:
+        return f"Sending the test alert failed: {e}"
+    return f"Test alert sent to {channel.mention}."
 
 
 async def setup(bot: commands.Bot) -> None:

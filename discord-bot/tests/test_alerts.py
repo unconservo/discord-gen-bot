@@ -10,12 +10,12 @@ from config import ALERT_CHANNELS
     "hours,expected",
     [
         (0.0, AlertState.CRITICAL),
-        (1.0, AlertState.CRITICAL),
-        (2.0, AlertState.VERY_LOW),
-        (3.0, AlertState.VERY_LOW),
-        (4.0, AlertState.LOW),
-        (6.0, AlertState.LOW),
-        (6.5, AlertState.HEALTHY),
+        (2.0, AlertState.CRITICAL),
+        (2.5, AlertState.VERY_LOW),
+        (12.0, AlertState.VERY_LOW),
+        (13.0, AlertState.LOW),
+        (24.0, AlertState.LOW),
+        (24.5, AlertState.HEALTHY),
         (1000.0, AlertState.HEALTHY),
     ],
 )
