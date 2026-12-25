@@ -53,6 +53,25 @@ INITIAL_COGS: List[str] = [
 ]
 
 
+def _report_channels(bot: commands.Bot) -> None:
+    """Log whether each configured channel id resolves, so misconfig is obvious."""
+    for var in ("ALERT_CHANNEL_ID", "LOG_CHANNEL_ID", "STATS_CHANNEL_ID", "DASHBOARD_CHANNEL_ID"):
+        cid = getattr(config, var, 0)
+        if not cid:
+            log.warning("%s is NOT set in Railway Variables.", var)
+            continue
+        ch = bot.get_channel(cid)
+        if isinstance(ch, discord.TextChannel):
+            log.info("%s=%s -> #%s (OK)", var, cid, ch.name)
+        else:
+            log.error("%s=%s -> channel NOT found or bot has no access.", var, cid)
+    log.info(
+        "Alert ping role: DEFAULT_ROLE=%s, SERVER_ROLES=%s",
+        config.DEFAULT_ROLE or "(none)",
+        config.SERVER_ROLES or "{}",
+    )
+
+
 def make_bot() -> commands.Bot:
     intents = discord.Intents.default()
     intents.message_content = True
@@ -95,6 +114,7 @@ def make_bot() -> commands.Bot:
             activity=discord.Game(name="OAO Control Center")
         )
         log.info("Logged in as %s (id=%s)", bot.user, bot.user.id if bot.user else "?")
+        _report_channels(bot)
 
     @bot.event
     async def setup_hook() -> None:

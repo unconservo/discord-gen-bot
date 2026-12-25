@@ -8,6 +8,7 @@ modules never need to know a URL literal or magic number.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -99,24 +100,38 @@ DASHBOARD_CHANNEL_ID: int = int(os.getenv("DASHBOARD_CHANNEL_ID", "0"))
 # count from BattleMetrics and link out to their web page for the roster.
 
 # =========================================================================
-# DISCORD IDs (fill these in with your real IDs)
+# DISCORD IDs — set these in Railway -> Variables (survive code uploads).
+# Accepts plain ids or pasted mentions like <#123> / <@&123>.
 # =========================================================================
-GEN_CHANNEL_ID: int = 0  # ark-generator channel
-LOG_CHANNEL_ID: int = 0  # log channel
-ALERT_CHANNEL_ID: int = 0  # alerts channel
+def _env_id(*names: str) -> int:
+    for name in names:
+        digits = re.sub(r"\D", "", os.getenv(name, ""))
+        if digits:
+            return int(digits)
+    return 0
 
-# Bug fix #2 — DEFAULT_ROLE is now always defined; used when a server-specific
-# role isn't found in SERVER_ROLES. Set to 0 (falsy) to disable role pings.
-DEFAULT_ROLE: int = 0
 
-# Legacy general role id (kept for backwards compatibility with any commands
-# that referenced ROLE_ID directly). Safe to leave as 0.
-ROLE_ID: int = 0
+def _env_id_map(name: str) -> Dict[str, int]:
+    """Parse "2491:123,2175:456" into {"2491": 123, "2175": 456}."""
+    out: Dict[str, int] = {}
+    for piece in os.getenv(name, "").split(","):
+        key, _, val = piece.partition(":")
+        digits = re.sub(r"\D", "", val)
+        if key.strip() and digits:
+            out[key.strip()] = int(digits)
+    return out
 
-# Map server tag -> role id used for @role mentions in alerts.
-SERVER_ROLES: Dict[str, int] = {
-    # "2491": 1516139334070440050,
-}
+
+GEN_CHANNEL_ID: int = _env_id("GEN_CHANNEL_ID")
+LOG_CHANNEL_ID: int = _env_id("LOG_CHANNEL_ID")
+ALERT_CHANNEL_ID: int = _env_id("ALERT_CHANNEL_ID", "ALERTS_CHANNEL_ID")
+
+# Role pinged in alerts when a server has no entry in SERVER_ROLES. 0 = no ping.
+DEFAULT_ROLE: int = _env_id("DEFAULT_ROLE", "DEFAULT_ROLE_ID", "ROLE_ID", "ALERT_ROLE_ID")
+ROLE_ID: int = DEFAULT_ROLE
+
+# Per-server ping roles, Railway var SERVER_ROLES="2491:123,2175:456".
+SERVER_ROLES: Dict[str, int] = _env_id_map("SERVER_ROLES")
 
 # ---------------------------------------------------------------------------
 # Per-server / per-severity alert channels (backlog #2)
@@ -137,7 +152,7 @@ ALERT_CHANNELS: Dict[str, Dict[str, int]] = {
 
 # Optional dedicated channel for the daily /oao_stats snapshot.
 # Falls back to ALERT_CHANNEL_ID (then to LOG_CHANNEL_ID) if 0.
-STATS_CHANNEL_ID: int = 0
+STATS_CHANNEL_ID: int = _env_id("STATS_CHANNEL_ID")
 # Hour of the day (0-23, UTC) at which the daily stats post fires.
 STATS_POST_HOUR_UTC: int = 12
 

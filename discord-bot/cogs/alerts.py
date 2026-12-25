@@ -71,6 +71,8 @@ def _severity_message(
     }.get(alert_state, "")
 
     icon = "[!!]" if alert_state == AlertState.CRITICAL else "[!]"
+    if days <= 0:
+        label = "RAN OUT"
     mention = f"{role_mention} " if role_mention else ""
     return f"{icon} {mention}[{server}] {name} {label} ({format_time(days)})".strip()
 
@@ -156,10 +158,14 @@ class AlertsCog(commands.Cog):
         if new_state != AlertState.HEALTHY:
             channel = self._get_channel(server, new_state)
             if channel is None:
-                log.debug(
-                    "check_alerts: no channel resolvable for server=%s severity=%s",
+                log.warning(
+                    "Alert for %s [%s] %s NOT sent: alert channel %s not found. "
+                    "Set ALERT_CHANNEL_ID in Railway Variables and make sure the "
+                    "bot can view + send messages in that channel.",
+                    name,
                     server,
                     new_state.value,
+                    resolve_alert_channel_id(server, new_state) or "(unset)",
                 )
                 return
 

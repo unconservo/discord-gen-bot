@@ -55,6 +55,14 @@ and a new Ratholes management feature (lat/lon + image upload).
   zones/add/update(cascading rename)/delete PHP, updated rathole/TP PHP.
 - 120 pytest tests pass (tests/test_zones.py, tests/test_zones_review.py).
 
+### 2026-11 — Alerts fix
+- Root cause: ALERT/LOG/STATS channel + role ids were hard-coded 0 in config.py
+  (Railway Variables ignored) so alerts were silently skipped.
+- Now read from Railway Variables: ALERT_CHANNEL_ID, LOG_CHANNEL_ID, STATS_CHANNEL_ID,
+  GEN_CHANNEL_ID, DEFAULT_ROLE, SERVER_ROLES ("2491:id,2175:id"); mentions auto-stripped.
+- Startup log reports each channel OK/NOT FOUND; missing alert channel logs a WARNING.
+- "RAN OUT" label when a generator hits 0.
+
 ## Prioritised Backlog
 ### P1
 - `/oao_find` global search across TPs, ratholes, spam zones
