@@ -153,6 +153,11 @@ ALERT_CHANNELS: Dict[str, Dict[str, int]] = {
 # Optional dedicated channel for the daily /oao_stats snapshot.
 # Falls back to ALERT_CHANNEL_ID (then to LOG_CHANNEL_ID) if 0.
 STATS_CHANNEL_ID: int = _env_id("STATS_CHANNEL_ID")
+# Weekly refuel planner + leaderboard post (Railway Variables override).
+WEEKLY_CHANNEL_ID: int = _env_id("WEEKLY_CHANNEL_ID")
+WEEKLY_POST_WEEKDAY: int = int(_env_id("WEEKLY_POST_WEEKDAY")) % 7  # 0=Monday
+WEEKLY_POST_HOUR_UTC: int = int(_env_id("WEEKLY_POST_HOUR_UTC") or 12) % 24
+
 # Hour of the day (0-23, UTC) at which the daily stats post fires.
 STATS_POST_HOUR_UTC: int = 12
 
@@ -188,6 +193,10 @@ CRITICAL_HOURS: float = _env_float("ALERT_CRITICAL_HOURS", 2.0)
 
 # Re-ping the role this often while a generator stays CRITICAL / RAN OUT. 0 = off.
 REMINDER_INTERVAL_MIN: float = _env_float("ALERT_REMINDER_MINUTES", 60.0)
+
+# Reports: planner look-ahead and "stale" age, in days.
+PLANNER_DAYS: float = _env_float("PLANNER_DAYS", 7.0)
+STALE_DAYS: float = _env_float("STALE_DAYS", 30.0)
 
 # Dashboard color thresholds (in DAYS, matches display logic).
 CRITICAL_DAYS: float = 5.0

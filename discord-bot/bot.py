@@ -51,6 +51,7 @@ INITIAL_COGS: List[str] = [
     "cogs.health",
     "cogs.zones",
     "cogs.find",
+    "cogs.reports",
 ]
 
 

@@ -90,6 +90,123 @@ def build_find_embed(query: str, found: Dict[str, List[Tuple[str, dict]]]) -> di
     return embed
 
 
+# =========================================================================
+# RESULT PICKER — selecting a hit opens that item's normal screen
+# =========================================================================
+_TAG = {"Generators": "Gen", "TP Checks": "TP", "Ratholes": "Rathole",
+        "Spam Zones": "Spam", "Dino Feed": "Dino Feed"}
+
+
+def flatten(found: Dict[str, List[Tuple[str, dict]]]) -> List[Tuple[str, str, dict]]:
+    return [(section, server, row) for section, hits in found.items() for server, row in hits]
+
+
+def hit_option(i: int, section: str, server: str, row: dict) -> discord.SelectOption:
+    name = str(row.get(_NAME_KEY[section]) or "?")
+    zone_key = _ZONE_KEY.get(section, "zone")
+    zone = row.get(zone_key) if zone_key else None
+    desc = f"Server {server}" + (f" · {zone}" if zone else "")
+    return discord.SelectOption(
+        label=f"[{_TAG[section]}] {name}"[:100], value=str(i), description=desc[:100]
+    )
+
+
+async def open_hit(interaction: discord.Interaction, section: str, server: str, row: dict,
+                   generators: List[dict]) -> None:
+    """Follow the item's normal path. Interaction must already be deferred."""
+    send = interaction.followup.send
+    name = row.get(_NAME_KEY[section])
+    if section == "Generators":
+        from cogs.generators import _action_view, _gen_summary
+
+        await send(_gen_summary(generators, name), view=_action_view(generators, name), ephemeral=True)
+    elif section == "TP Checks":
+        from cogs.tp_check import TPCheckView, _fetch_tps, _tp_embed
+
+        rows = await _fetch_tps(server)
+        idx = next((i for i, r in enumerate(rows) if r.get("tp_name") == name), 0)
+        if not rows:
+            await send("That TP no longer exists.", ephemeral=True)
+            return
+        await send(embed=_tp_embed(rows[idx], idx, len(rows), server),
+                   view=TPCheckView(server, rows, idx), ephemeral=True)
+    elif section == "Ratholes":
+        from cogs.ratholes import RatholeView, _fetch_ratholes
+
+        rows = await _fetch_ratholes(server)
+        idx = next((i for i, r in enumerate(rows) if r.get("rathole_name") == name), 0)
+        view = RatholeView(server, rows, page=idx)
+        await send(embed=view.current_embed(), view=view, ephemeral=True)
+    elif section == "Dino Feed":
+        from cogs.dinos import DinoFeedView
+
+        embed = discord.Embed(title=f"Dino Feed TP: {name}", color=0x00FF99)
+        embed.add_field(name="Server", value=server, inline=True)
+        embed.add_field(name="Zone", value=row.get("zone") or "—", inline=True)
+        await send(embed=embed, view=DinoFeedView(server), ephemeral=True)
+    else:
+        from cogs.spam_zones import SpamView
+
+        embed = discord.Embed(title=f"Spam Zone: {name}", color=0xFF9900,
+                              description=row.get("description") or "No Description")
+        embed.add_field(name="Server", value=server, inline=True)
+        await send(embed=embed, view=SpamView(server), ephemeral=True)
+
+
+class HitSelect(discord.ui.Select):
+    def __init__(self, hits: List[Tuple[str, str, dict]], generators: List[dict]) -> None:
+        self.hits = hits[:25]
+        self.generators = generators
+        super().__init__(
+            placeholder="Open a result...",
+            options=[hit_option(i, *h) for i, h in enumerate(self.hits)],
+        )
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        section, server, row = self.hits[int(self.values[0])]
+        await open_hit(interaction, section, server, row, self.generators)
+
+
+class HitView(discord.ui.View):
+    def __init__(self, hits: List[Tuple[str, str, dict]], generators: List[dict]) -> None:
+        super().__init__(timeout=900)
+        self.add_item(HitSelect(hits, generators))
+
+
+async def run_find(interaction: discord.Interaction, query: str) -> None:
+    """Shared by /oao_find and the Find button. Interaction must be deferred."""
+    if not query.strip():
+        await interaction.followup.send("Type something to search for.", ephemeral=True)
+        return
+    found = await search_all(query)
+    hits = flatten(found)
+    gens = [r for _, r in found.get("Generators", [])]
+    embed = build_find_embed(query, found)
+    if len(hits) > 25:
+        embed.set_footer(text="Dropdown shows the first 25 - type more of the name to narrow it down.")
+    kwargs = {"view": HitView(hits, gens)} if hits else {}
+    await interaction.followup.send(embed=embed, ephemeral=True, **kwargs)
+
+
+class FindModal(discord.ui.Modal, title="Search everything"):
+    query = discord.ui.TextInput(label="Part of a name or zone", max_length=100)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await run_find(interaction, self.query.value)
+
+
+class FindButton(discord.ui.Button):
+    """Persistent 'Find' button on the server-selection home screen."""
+
+    def __init__(self) -> None:
+        super().__init__(label="Find", style=discord.ButtonStyle.success, custom_id="oao:nav:find")
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(FindModal())
+
+
 class FindCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
@@ -101,11 +218,7 @@ class FindCog(commands.Cog):
     @app_commands.describe(query="Name, zone, category or description text to look for")
     async def oao_find(self, interaction: discord.Interaction, query: str) -> None:
         await interaction.response.defer(ephemeral=True)
-        if not query.strip():
-            await interaction.followup.send("Type something to search for.", ephemeral=True)
-            return
-        found = await search_all(query)
-        await interaction.followup.send(embed=build_find_embed(query, found), ephemeral=True)
+        await run_find(interaction, query)
 
 
 async def setup(bot: commands.Bot) -> None:

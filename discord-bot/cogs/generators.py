@@ -934,6 +934,18 @@ class TestAlertButton(discord.ui.Button):
         await interaction.followup.send(result, ephemeral=True)
 
 
+class StaleButton(discord.ui.Button):
+    def __init__(self) -> None:
+        super().__init__(label="Stale 30d+", style=discord.ButtonStyle.secondary)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        from cogs.reports import _generators, build_stale_embed, find_stale
+
+        await interaction.response.defer(ephemeral=True)
+        embed = build_stale_embed(find_stale(await _generators()))
+        await interaction.followup.send(embed=embed, ephemeral=True)
+
+
 class HelpButton(discord.ui.Button):
     def __init__(self) -> None:
         super().__init__(label="Help")
@@ -945,7 +957,8 @@ class HelpButton(discord.ui.Button):
             "Dashboard -> Select -> Refuel/Delete\n"
             "Search -> Find / Critical / Show All\n"
             "Tools -> Add / Undo / Backup / CSV / Reset / Test Alert\n"
-            "/oao_find <text> -> search everything on every server\n\n"
+            "/oao_find <text> -> search everything on every server\n"
+            "/oao_planner, /oao_leaderboard, /oao_stale -> reports\n\n"
             "Alerts auto-track + resolve with user info."
         )
         await interaction.followup.send(msg, ephemeral=True)
@@ -1117,6 +1130,7 @@ class MainView(discord.ui.View):
             self.add_item(CSVButton())
             self.add_item(ResetAlertsButton())
             self.add_item(TestAlertButton())
+            self.add_item(StaleButton())
             self.add_item(HelpButton())
 
 

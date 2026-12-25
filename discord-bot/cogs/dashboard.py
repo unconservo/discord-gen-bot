@@ -143,6 +143,9 @@ class ServerSelectionView(discord.ui.View):
         super().__init__(timeout=None)
         for server in SERVERS:
             self.add_item(ServerButton(server))
+        from cogs.find import FindButton  # lazy - avoid circular import
+
+        self.add_item(FindButton())
 
 
 class ServerMenuView(discord.ui.View):
