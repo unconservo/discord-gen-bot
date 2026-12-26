@@ -108,6 +108,8 @@ and a new Ratholes management feature (lat/lon + image upload).
 
 - 2026-12: Per-server Leaderboard button in each server menu (oao:menu:leaderboard:{server}), filters log lines by [server].
 
+- 2026-12: /oao_stats stuck "thinking" fix: 13 backend calls were sequential (up to ~48s each with retries). Now parallel with 40s overall cap, partial-snapshot banner, Ran out count.
+
 ## Prioritised Backlog
 ### P1
 - `/oao_version` command (bot version + loaded cogs)

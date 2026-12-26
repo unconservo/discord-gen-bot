@@ -7,10 +7,9 @@ once per day at `STATS_POST_HOUR_UTC`.
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
-from typing import Optional
-
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -67,34 +66,26 @@ async def build_stats_embed() -> discord.Embed:
         timestamp=dt.datetime.now(dt.timezone.utc),
     )
 
-    # Try the aggregated server-summary endpoint first (cheap).
+    # All 13 backend calls run at once with one overall time cap, so a slow PHP
+    # backend can't leave /oao_stats "thinking" for minutes.
+    calls = {("summary", sv): api_client.get(API_SERVER_SUMMARY, {"server": sv}) for sv in SERVERS}
+    calls.update({("ratholes", sv): api_client.get(API_RATHOLES, {"server": sv}) for sv in SERVERS})
+    calls[("gens", "")] = api_client.get(API_GET)
+    results = await _gather_capped(calls, STATS_TIMEOUT_SECONDS)
+
     summaries: dict[str, dict] = {}
     rathole_counts: dict[str, int] = {}
+    raw = results.get(("gens", ""))
     for server in SERVERS:
-        summary = await api_client.get(API_SERVER_SUMMARY, {"server": server})
-        summaries[server] = summary if isinstance(summary, dict) else {}
-        ratholes_data = await api_client.get(API_RATHOLES, {"server": server})
-        rathole_counts[server] = (
-            len(ratholes_data) if isinstance(ratholes_data, list) else 0
-        )
-
-    # Fall back / cross-check with the raw generator list so counts still make
-    # sense if the summary endpoint is unavailable.
-    raw = await api_client.get(API_GET)
-    if isinstance(raw, list) and raw:
-        for server in SERVERS:
-            gens = [g for g in raw if str(g.get("server")) == server]
-            if not gens:
-                continue
-            counts = {"critical": 0, "low": 0, "healthy": 0}
-            for g in gens:
-                remaining = effective_days(float(g["days"]), g.get("updated_at"))
-                counts[_classify_gen(remaining)] += 1
-            summaries[server] = {
-                **summaries.get(server, {}),
-                "generators": len(gens),
-                **counts,
-            }
+        summary = results.get(("summary", server))
+        summaries[server] = summary if isinstance(summary, dict) and "error" not in summary else {}
+        rh = results.get(("ratholes", server))
+        rathole_counts[server] = len(rh) if isinstance(rh, list) else 0
+        counts = count_generators(raw, server)
+        if counts and counts["generators"]:
+            summaries[server] = {**summaries[server], **counts}
+    if any(v is None for v in results.values()):
+        embed.set_author(name="Some servers didn't answer in time - partial snapshot")
 
     total_gens = 0
     total_critical = 0
@@ -130,7 +121,9 @@ async def build_stats_embed() -> discord.Embed:
         embed.add_field(
             name=f"{status_icon} Server {server}",
             value=(
-                f"Generators: **{gens}**  |  Critical: **{critical}**\n"
+                f"Generators: **{gens}**  |  "
+                + (f"Ran out: **{int(s['ran_out'])}**  |  " if s.get("ran_out") else "")
+                + f"Critical: **{critical}**\n"
                 f"Low: {low}  |  Healthy: {healthy}\n"
                 f"Dino TPs: {dino}  |  Spam Zones: {spam}  |  Ratholes: {ratholes}"
             ),
@@ -144,6 +137,23 @@ async def build_stats_embed() -> discord.Embed:
     )
     embed.set_footer(text=f"Auto-updating every {DASHBOARD_REFRESH_INTERVAL_MIN} min")
     return embed
+
+
+STATS_TIMEOUT_SECONDS = 40
+
+
+async def _gather_capped(calls: dict, timeout: float) -> dict:
+    """Run coroutines concurrently; anything unfinished after `timeout` -> None."""
+    tasks_ = {key: asyncio.ensure_future(coro) for key, coro in calls.items()}
+    done, pending = await asyncio.wait(tasks_.values(), timeout=timeout)
+    for t in pending:
+        t.cancel()
+    out = {}
+    for key, t in tasks_.items():
+        out[key] = t.result() if t in done and not t.exception() else None
+    if pending:
+        log.warning("stats: %d backend call(s) timed out after %ss", len(pending), timeout)
+    return out
 
 
 def _default_stats_channel_id() -> int:
